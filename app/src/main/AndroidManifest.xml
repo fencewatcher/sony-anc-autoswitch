@@ -1,28 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Bluetooth permissions -->
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
-
-    <!-- Foreground service -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Android 11+ package visibility: without this the app picker only sees a
-         handful of packages, so Spotify and friends never appeared in the allowlist. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-    </queries>
-
     <application
+        android:name=".SonyAncApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_headphones"
         android:label="@string/app_name"
@@ -30,25 +22,20 @@
         android:theme="@style/Theme.SonyAncAutoSwitch">
 
         <service
-            android:name=".BluetoothAncService"
-            android:foregroundServiceType="connectedDevice"
-            android:exported="false" />
+            android:name=".service.AncService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
-        <!-- Battery samples pushed by the Bluetooth stack over the standard
-             profiles (HFP/AVRCP). Protected system broadcast: only the system
-             can send it, but the app can listen — this keeps the battery
-             tracker alive even when the MDR link or the service is down. -->
         <receiver
-            android:name=".BatteryLevelReceiver"
+            android:name=".data.BatteryLevelReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" />
             </intent-filter>
         </receiver>
 
-
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
@@ -56,17 +43,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Battery history, opened from the battery card. Not on Home: the
-             graph is a question you ask occasionally, not a live readout. -->
-        <activity
-            android:name=".BatteryHistoryActivity"
-            android:exported="false"
-            android:label="Battery history" />
-
-        <!-- Hidden: reached only by tapping the headphone image five times. -->
-        <activity
-            android:name=".DebugActivity"
-            android:exported="false" />
     </application>
 </manifest>

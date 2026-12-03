@@ -1,223 +1,293 @@
-# Sony MDR-v2 protocol notes (WH-1000XM5 / XM6)
+# Sony MDR-v2 protocol — XM6 reference
 
-Reverse-engineered from the open implementations below, plus a live XM6 capture.
-This is the reference the app's `SonyMdrV2.kt` is built from.
+Byte-level notes for the **WH-1000XM6**, as implemented in `protocol/` and
+verified against captures where possible. Sources, in order of trust:
 
-Sources:
+1. **Frames exchanged with a real XM6** (the debug log of this app).
+2. **The decompiled Sony | Sound Connect app v13.2.2** (`sony-app-re/out/main/sources`).
+3. Published open-source headers (`libmdr`, Gadgetbridge) — used only as a hint.
 
-- [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient) — `libmdr`, the most complete
-  implementation (C++). `libmdr/include/mdr/ProtocolV2T1.hpp` and `ProtocolV2T2.hpp` are the authoritative
-  byte layouts.
-- [ruimartins23/xm6-control](https://github.com/ruimartins23/xm6-control) — Swift, contains a **live WH-1000XM6
-  capture** confirming the multipoint/peripheral traffic.
-- [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) — `SonyProtocolImplV2.java`; libmdr was in
-  turn written from this.
+A field name in a header is not evidence about this model. Two field positions
+have already been wrong on the XM6 and were caught by reading frames off the
+device. Where the sources disagree, the headset wins.
 
 ## 1. Framing
 
 ```
-SOF(0x3E) | TYPE SEQ LEN(4, big-endian) PAYLOAD(N) CHECKSUM(1) | EOF(0x3C)
+SOF(0x3E) | TYPE | SEQ | LEN(4, big-endian) | PAYLOAD | CHECKSUM | EOF(0x3C)
 ```
 
-`TYPE` is a *frame type*, and it selects which command table the payload is interpreted
-against. The body and the checksum byte are escaped: any literal `0x3E`, `0x3C` or `0x3D`
-inside them is replaced by `0x3D` followed by the byte with bit 4 cleared
-(`0x2E`, `0x2C`, `0x2D`).
+The body and checksum are escaped: a literal `0x3E`, `0x3C` or `0x3D` is sent
+as `0x3D` followed by the byte with bit 4 cleared (`0x2E`, `0x2C`, `0x2D`).
+`CHECKSUM` is the sum of all body bytes modulo 256.
 
-`CHECKSUM` = sum of all body bytes, mod 256.
+| TYPE | Meaning |
+|---|---|
+| `0x0C` | **T1** — main table |
+| `0x0E` | **T2** — peripheral / wear / voice guidance |
+| `0x01` | ACK, empty payload |
 
-### Frame types
+The sequence is a **single bit shared by both tables**. That is what the Sony
+app's own sender does — one byte, passed for every data type inside one
+synchronized method. A capture showing T2 `seq=0` followed by T1 `seq=1` is this
+shared counter working, not a collision. Both counters reset on connect.
 
-| Frame type | libmdr name | Meaning |
+Every non-ACK frame the phone receives must be ACKed with the flipped sequence
+bit, or the headset closes the channel.
+
+## 2. The two tables
+
+The same command byte means different things per table. A wrong table is
+*silent*: the frame is well-formed, the ACK lands, and the command is ignored.
+
+| Command | T1 (`0x0C`) | T2 (`0x0E`) |
 |---|---|---|
-| `0x0C` | `DATA_MDR` (table 1) | Main feature commands |
-| `0x0E` | `DATA_MDR_NO2` (table 2) | Peripheral / extended commands |
-
-ACK frames use frame type `0x01` with an empty payload.
-
-### Sequencing
-
-The sequence number is a **single bit shared across both tables** — not per-table. Every
-non-ACK frame received from the headphones must be answered with an ACK carrying the
-flipped sequence bit, or the device drops the channel. The sender toggles its own bit
-after each write.
-
-This is why a table mismatch is *silent*: the frame is well-formed, gets ACKed, and is
-then simply ignored because the command byte means something else in that table.
-
-## 2. The two command tables (the key insight)
-
-The same command byte means **different things** in each table. Sending a table-2
-command over a table-1 frame does nothing on real hardware.
-
-| Command byte | Table 1 (0x0C) | Table 2 (0x0E) |
-|---|---|---|
-| `0x22`–`0x29` | Power (battery, power-off, auto-power-off) | Power (same) |
-| `0x30`–`0x35` | UPDT capability/status | **PERI** capability/status |
-| `0x36`–`0x39` | UPDT param | **PERI** param (multipoint) |
-| `0x3C`/`0x3D` | *not defined* | **PERI** extended param (source switch) |
-| `0x40`–`0x48` | LEA (LE Audio) | **Voice guidance** |
-| `0x50`–`0x5B` | **EQ** (EQEBB) | Safe listening |
-| `0x60`–`0x69` | **NCASM** (ANC/ambient) | LEA |
-| `0x70`–`0x79` | SENSE | **Party mode** |
+| `0x00`, `0x06` | connect / capability | — |
+| `0x22`–`0x29` | power (battery, off, auto-off) | power (same) |
+| `0x30`–`0x3D` | — | peripheral / multipoint |
+| `0x40`–`0x48` | LE Audio | **voice guidance** |
+| `0x50`–`0x5B` | **equalizer** | safe listening |
+| `0x60`–`0x69` | **noise control / ambient** | LE Audio |
+| `0x70`–`0x79` | SENSE | party mode |
 | `0x86`–`0x89` | OPT | — |
-| `0x98`/`0x99` | Alert (incl. `ALERT_SET_PARAM`) | — |
-| `0xA0`–`0xA9` | Play | — |
-| `0xD6`–`0xD9` | **General setting** (touch panel) | — |
-| `0xE6`–`0xE9` | **Audio params** (DSEE, BGM, upmix) | — |
-| `0xF6`–`0xF9` | **System params** (speak-to-chat, pause-when-taken-off) | System (same) |
-| `0xFA`–`0xFD` | **System ext params** (speak-to-chat config) | System ext (same) |
+| `0xA0`–`0xA9` | play / volume | — |
+| `0xD6`–`0xD9` | general setting | — |
+| `0xE2`–`0xE9` | **audio** | — |
+| `0xF2`–`0xF9` | **system** | system (same bytes, different types) |
+| `0xFA`–`0xFD` | system extended | system extended |
 
-## 3. Multipoint (peripheral family, table 2 only)
+Type bytes are disjoint between the tables. T1 type `0x00` is not a wear query;
+T2 `0xF2 00` is.
 
-### Device list
+## 3. Stop-and-wait and reply matching
 
-Request — `PERI_GET_PARAM`:
+The link is strictly stop-and-wait: one payload out, wait for the answering
+frame, ACK it, then send the next. A 30-frame burst loses everything past the
+first handful, silently. Fixed delays are a guess; waiting is the protocol.
 
-```
-36 02        # get param, type 0x02 = pairing device mgmt + class-of-device
-```
-
-Reply — `PERI_RET_PARAM` / `PERI_NTFY_PARAM`:
+Every request/reply pair satisfies **reply = request + 1**:
 
 ```
-37 02 <count> <entries…> <playbackStatus>
+0x12→0x13  0x22→0x23  0x56→0x57  0x58→0x59
+0x66→0x67  0x68→0x69  0xE2→0xE3  0xE6→0xE7  0xE8→0xE9
+0xF2→0xF3  0xF6→0xF7  0xF8→0xF9  0xFA→0xFB  0xFC→0xFD
 ```
 
-Each entry:
+SET commands are acknowledged with a NTFY under the next command byte, so the
+same rule applies. Matching additionally checks the table, because the tables
+share command bytes. An unsolicited notification can therefore not satisfy a
+pending request on the other table.
 
-| Field | Size | Notes |
+## 4. Noise control / ambient — T1, subtype `0x19`
+
+`66 19` is the query, `68 19` the set, `67 19`/`69 19` the replies.
+
+**The XM6 subtype is `0x19`** (`MODE_NC_ASM_DUAL_NC_MODE_SWITCH_AND_ASM_SEAMLESS_NA`,
+25). Older models use `0x15`/`0x17`; sending those here is ignored.
+
+Nine-byte payload, verified against a live XM6 and the decompiled
+`rf0/g.java` serialiser:
+
+| Index | Field | Values |
 |---|---|---|
-| BD address | 17 B | ASCII, uppercase-with-colons, e.g. `AA:BB:CC:DD:EE:FF` |
-| connectedStatus | 1 B | non-zero = connected |
-| class of device | 3 B | **only for subtype 0x02**; absent for subtype 0x00 |
-| name length | 1 B | |
-| friendly name | n B | UTF-8 |
+| 0 | command | `68` set / `67`, `69` reply |
+| 1 | inquired type | `0x19` |
+| 2 | `ValueChangeStatus` | `0x01` in app-originated sets |
+| 3 | `NcAsmOnOffValue` | `0` off, `1` on |
+| 4 | `NcAsmMode` | `0` NC, `1` ASM |
+| 5 | `AmbientSoundMode` | `0` normal, `1` voice |
+| 6 | ambient level | 1–20 |
+| 7 | noise-adaptive / auto ambient | `0`/`1` |
+| 8 | `NoiseAdaptiveSensitivity` | `0` standard, `1` high, `2` low |
 
-The trailing `playbackStatus` byte is the key: an entry is the **active playback
-source** when its `connectedStatus` equals that byte.
+Decoding the effective mode:
 
-Subtype `0x00` (classic BT pairing management) is the same layout minus the 3-byte
-class-of-device.
+- `[3] == 0` → **Off**
+- `[3] == 1`, `[4] == 1` → **Ambient**, level `[6]`
+- `[3] == 1`, `[4] == 0` → **Noise cancelling**
 
-### Source switch
-
-Request — `PERI_SET_EXT_PARAM` (`0x3C`):
-
-```
-3C 01 <17-byte BD address ASCII>
-```
-
-Reply — `PERI_NTFY_EXT_PARAM` (`0x3D`):
+Captured replies:
 
 ```
-3D 01 <result> <17-byte target BD address>
+69 19 01 01 00 00 14 00 00   # NC, level byte retained at 20
+69 19 00 00 01 00 14 00 00   # Off, ASM mode retained at 20
 ```
 
-`result` `0x00` = success.
-
-### Playback lock ("Fix Playback")
-
-Request — `PERI_SET_PARAM` (`0x38`):
+The app's verified set frames match this layout byte-for-byte:
 
 ```
-38 01 <value>
+68 19 01 01 00 00 14 00 00   # NC, level 20
+68 19 01 01 01 01 0c 00 00   # Ambient 12, voice passthrough
+68 19 01 00 00 00 14 00 00   # Off
 ```
 
-Reply — `PERI_NTFY_PARAM` (`0x39`), then `PERI_GET_PARAM`/`PERI_RET_PARAM`:
+## 5. Equalizer — T1
+
+Query: `56 00` → `57 00 <preset> <count> <bands…>`.
+The same query with subtype `56 04` is also answered on the XM6; captures show
+both forms. The app uses `56 00`.
+
+Bands are stored with a **+6 offset**, 10 bands, range −6…+6.
+
+Set preset: `58 00 <presetId> 00` — verified in a capture
+(`58 00 33 00` → `59 04 33 0a …`). The app then re-queries `56 00`.
+
+Set custom bands: `58 00 <profileId> <count> <bands…>`. Profile ids:
+`0xA0` Custom, `0xA1` User 1, `0xA2` User 2, `0xA3`–`0xA5` User 3–5.
+
+> Historical note: an earlier version of this file claimed the XM6 **only**
+> answered subtype `0x04` and that `56 00` was ignored. A live capture shows
+> `56 00` answered normally, and the app has always used it. The claim was
+> wrong; it is left here so the next reader does not "fix" working code.
+
+## 6. Power — T1
+
+| Request | Reply | Meaning |
+|---|---|---|
+| `22 00` | `23 00 <level> <charging>` | battery; level 1–100, charging 0–2 |
+| `24 03 01` | `25 …` | power off now |
+| `26 05` | `27 05 <mode> 00` | get auto power-off |
+| `28 05 <mode> 00` | `29 05 …` | set auto power-off |
+
+`<mode>`: `0x10` when taken off, `0x11` never. The XM6 rejects the timed
+values of older models by re-announcing the old value.
+
+Battery shape gate: `0x25` is also a short peripheral notification
+(`25 02 01`). A frame with fewer than four bytes, a level outside 1–100 or a
+charging flag outside 0–2 is not a battery reading.
+
+## 7. System family — T1 (and some T2)
+
+`F2/F3` status, `F6/F7` param, `F8/F9` set/notify, `FA/FB` ext get,
+`FC/FD` ext set/notify. Disambiguate by the type byte at `[1]`.
+
+| Type | Feature | Enable semantics |
+|---|---|---|
+| `0x01` | pause when taken off | inverted (`0x00` = on) |
+| `0x0C` | speak-to-chat | inverted |
+| `0x0D` | Quick Access | `0x00` = enabled |
+| `0x10` | head-gesture notify (T1) | fires on don/doff |
+| `0x00` (T2) | wear status | `00` both worn, `04` off head |
+
+Quick Access is two requests:
 
 ```
-39 01 <value> <result>
-36 01
-37 01 <value>
+F2 0D                  -> F3 0D <enable>
+F6 0D                  -> F7 0D <count> <function…>
+F8 0D <count> <fn…>     -> F9 0D <count> <fn…>
 ```
 
-**The value is inverted, and getting it wrong is silent.** `value` is
-*source switch control **enabled***, which is the negation of
-*playback fixed* — Sony's own app calls the locked state "Fixing playback
-device", the reference client notes it is "the negation of source switch
-control". So:
+Wire function values seen/recovered: `0x00` none, `0x01` Spotify, `0x02`
+Endel, `0x03` Amazon Music, `0x0C` YouTube Music, `0x04`/`0x07` Tencent
+services (no-op in the EU). The write is whole-array; unknown values in the
+readback must be carried through, not replaced with "None".
 
-| `value` | meaning |
+Speak-to-chat config rides the ext family:
+
+```
+FA 0C                   -> FB 0C <sensitivity> <timeout>
+FC 0C <sensitivity> <timeout>
+```
+
+Wear (`T2`):
+
+```
+F2 00                   -> F3 00 <code>
+```
+
+`00` both worn · `02` left not worn · `03` right not worn · `04` both not worn.
+The XM6 reports all-or-nothing in practice. A T1 head-gesture notify (`F5 10`)
+arrives near a don/doff; re-ask T2 instead of interpreting it.
+
+## 8. Audio family — T1
+
+| Request | Reply | Meaning |
+|---|---|---|
+| `E6 01` / `E8 01 <v>` | `E7 01 …` | DSEE Extreme; **plain** flag, `1` = on |
+| `E6 04` / `E8 04 <v>` | `E7 04 …` | upmix / cinema; inverted |
+| `E6 09` / `E8 09 <v> <room>` | `E7 09 …` | BGM; inverted |
+| `E6 02` / `E8 02 <prior>` | `E7 02 …` | connection priority |
+| `E2 05` | `E3 05 <le> <classic>` | LE Audio transport; inverted flags |
+| `12 02` | `13 02 <codec>` | active codec |
+| `12 03` | `13 03 <effect> <status>` | upscaling variant |
+
+Connection priority is `PriorMode`, not a codec switch: `0x00` sound quality,
+`0x01` connection stability. The active codec is negotiated with the phone and
+is read-only.
+
+Do **not** derive LDAC from the `E3 02` byte. On the XM6 it reports inactive
+while `13 02` simultaneously reports LDAC (`0x10`). Derive it from the codec.
+
+Codec ids: `0x01` SBC, `0x02` AAC, `0x10` LDAC, `0x20` aptX, `0x21` aptX HD,
+`0x30` LC3.
+
+Upscaling effect: `0` DSEE HX, `1` DSEE, `2` DSEE HX AI, `3` DSEE Ultimate.
+Status `1`/`2` describes selectability, not a fault; show the variant name.
+
+## 9. Peripheral / multipoint — T2 only
+
+| Request | Reply | Meaning |
+|---|---|---|
+| `30 02` | `31 02 …` | peripheral capability |
+| `36 02` | `37 02 <count> <entries…> <playbackStatus>` | paired device list |
+| `36 01` | `37 01 <value>` | source-switch control |
+| `38 01 <value>` | `39 01 <value> <result>` | lock playback |
+| `3C 01 <17-byte MAC>` | `3D 01 <result> <MAC>` | switch active source |
+| `3C 02 <action> <17-byte MAC>` | `3D 02 …` | connect/disconnect/unpair |
+| `32 02` | `33 02 <mode> <enabled>` | pairing mode |
+| `34 02 <mode> 01` | `35 02 …` | enter/leave pairing mode |
+
+Device list entry: 17-byte ASCII MAC, connected status, optional 3-byte class
+of device (subtype `0x02` only), name length, UTF-8 name. The trailing
+`playbackStatus` byte marks the active source: an entry is active when its
+connected status equals that byte.
+
+Playback lock is inverted: the wire value is *source-switch control enabled*,
+the negation of *playback fixed*. Locking writes `0x00`. Sending `0x01` returns
+success while locking nothing.
+
+Pairing mode is exactly `btMode == INQUIRY_SCAN && enableDisable == ENABLE`.
+
+## 10. Voice guidance — T2 only
+
+```
+46 20                   -> 47 20 <value>
+48 20 <value> 00        -> 47 20 <value>
+```
+
+`<value>` is a **signed Int8** −2…+2. Reading it unsigned turns −1 into 255.
+
+On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
+
+## 11. Confidence and known-wrong claims
+
+| Claim | Confidence |
 |---|---|
-| `0x00` | **locked** to this device |
-| `0x01` | unlocked |
+| Framing, escaping, checksum, ACK rule | hardware-verified |
+| Two tables and disjoint type enums | hardware-verified + decompile |
+| Shared sequence bit | decompile (`ie0/c.java`) |
+| Noise `0x19` layout | hardware-verified + decompile |
+| EQ read/write, +6 offset | hardware-verified |
+| Battery shape, auto power values | hardware-verified |
+| Quick Access array and EU ids | hardware-verified |
+| Wear on T2, per-ear codes | hardware-verified (`00`/`04` only) |
+| Voice guidance signed scale | decompile, one hardware read |
+| LE Audio set field order | **unverified**; query only |
+| Custom EQ subtype `00` vs `04` | `00` used by the app; both read forms answer |
+| Peripheral device-list subtype `0x02` | hardware-verified |
 
-Sending `0x01` to lock does not fail. The headset accepts it, replies
-`result=0x00` (success), and locks *nothing* — so a naive "did it return OK"
-check passes while the feature is inverted. The readback has to be inverted
-with it, or the UI and the device agree on the wrong answer.
+Claims that were wrong in earlier documentation, retained as warnings:
 
-`result` arrives on the `0x39` notify at offset 3 — **not** on `0x3D`, which
-in practice is not sent for this command. `0x00` success, `1` failed,
-`2` call in progress, `3` no audio connection, `4` voice assistant has
-priority. `3` is the one to expect if you toggle with nothing playing.
+- "Sequence counters are per table." — **No.** One shared bit.
+- "EQ subtype `0x00` is ignored; only `0x04` answers." — **No.** Both answer.
+- "XM6 noise subtype is `0x15`." — **No.** `0x19`.
+- "Notifications are never request+1." — **False for SET commands.** `F8→F9`
+  is a notify, which is why requests must also match the table.
 
-### Music hand-over
+## 12. Open
 
-`36 03` queries / `39 03 …` reports whether music hand-over is enabled.
-
-### Why the first attempt failed
-
-The earlier implementation sent the right payload (`36 02`) on the right frame type,
-but had **no capability probe and no diagnostics**, so a silent no-op was
-indistinguishable from a broken button. It also had no `PERI_GET_CAPABILITY` (`30 02`)
-probe to confirm the peripheral family exists at all, and no hex logging to see whether
-the device replied. Both are now in place, so the logcat transcript immediately shows
-whether the XM6 answers on table 2.
-
-## 4. Feature bytes actually verified for XM6
-
-### Power off — `24 03 01`
-`POWER_SET_STATUS` / `POWER_OFF` / `USER_POWER_OFF`. Immediately shuts down.
-
-### Auto power off — `26 05` (get) / `28 05 <mode> 00` (set)
-Subtype `0x05` = auto power-off with wearing detection. Values:
-
-| Value | Meaning |
-|---|---|
-| `0x00` / `0x04` / `0x01` / `0x02` / `0x03` | 5 / 15 / 30 / 60 / 180 min |
-| `0x10` | when taken off |
-| `0x11` | never (disabled) |
-
-**XM6 firmware only accepts `0x10` and `0x11`.** Writes of the timed values are answered
-with a NTFY re-announcing the *old* value. The app therefore only offers the two
-wearing-detection options.
-
-### Speak-to-chat — `F6 0C` (get) / `F8 0C <v> 01` (set)
-Enable byte is **inverted**: `0x00` = enabled, `0x01` = disabled.
-Config (sensitivity, timeout) rides the ext family: `FA 0C` / `FC 0C <sens> <timeout>`.
-
-### Pause when taken off — `F6 01` (get) / `F8 01 <v>` (set)
-GET and SET ride *different* families, asymmetric in the reference source; the value is
-inverted the same way.
-
-### DSEE Extreme (upscaling) — `E6 01` / `E8 01 <v>`
-Audio param `0x01`, inverted enable byte.
-
-### BGM / upmix — `E8 09 <v> <roomSize>` / `E8 04 <v>`
-Inverted enable. `0x09` carries a room-size byte; the two are mutually exclusive.
-
-### ANC / ambient (NCASM) — `68 15 …`
-Subtype `0x15` is correct for the XM6: its coordinator does not declare ANC-2/wind
-hardware, so `0x17` must not be used.
-
-### EQ — `56 …` / `58 …`
-The XM6 only answers subtype `0x04` (`PRESET_EQ_AND_ERRORCODE`); the classic `0x00`
-query is ignored. Ten bands, values stored with a `+6` offset, range −6…+6.
-Verified write: `58 04 a0 0a 09 08 07 06 05 04 03 06 06 06` echoes back byte-for-byte.
-
-## 5. Useful gotchas
-
-- **Table selection is not cosmetic.** `0x66` is "read ambient sound" on table 1 and
-  "read LE Audio" on table 2. Getting it wrong looks exactly like an unsupported feature.
-- **Several features share one command family**, disambiguated only by a subtype byte
-  at `payload[1]` — e.g. `F6`/`F8` carries pause-when-taken-off (`0x01`), button modes
-  (`0x03`), voice assistant (`0x04`), auto volume (`0x0A`), speak-to-chat (`0x0C`),
-  quick access (`0x0D`).
-- **Some enable bytes are inverted** (speak-to-chat, pause-when-taken-off, DSEE, BGM,
-  upmix). Sending `0x01` to "enable" actually disables.
-- **A device that answers nothing is the normal failure mode** for a wrong table or an
-  unsupported subtype — it does not error. Hence the hex logging in the app.
-- Multipoint device lists are only populated once multipoint is enabled in the Sony app
-  and a second device is actually connected.
+- Capability bitmap `07 00` is not decoded; the app discovers features by
+  asking, not by trusting it.
+- LE Audio write field order is not confirmed; the UI does not expose it.
+- The exact trigger for the headset closing the channel was never isolated.
+- Other models are out of scope; this app refuses an XM5 by name.
