@@ -1,6 +1,11 @@
 package com.fencewatcher.sonyanc.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Battery5Bar
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
@@ -27,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,13 +47,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fencewatcher.sonyanc.R
 import com.fencewatcher.sonyanc.data.EqPreset
+import com.fencewatcher.sonyanc.data.NowPlaying
+import com.fencewatcher.sonyanc.data.NowPlayingState
 import com.fencewatcher.sonyanc.device.ConnectionStatus
 import com.fencewatcher.sonyanc.device.HeadphoneState
 import com.fencewatcher.sonyanc.protocol.NoiseMode
@@ -61,6 +79,10 @@ import com.fencewatcher.sonyanc.ui.theme.TextTertiary
 @Composable
 fun HomeScreen(
     state: HeadphoneState,
+    nowPlaying: NowPlayingState,
+    onRequestMediaAccess: () -> Unit,
+    onTogglePlayback: () -> Unit,
+    onOpenPlayer: (String?) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRetry: () -> Unit,
@@ -77,6 +99,15 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { HeroCard(state, onBatteryHistory, onPowerOff, onOpenDebug) }
+
+        item {
+            NowPlayingSection(
+                state = nowPlaying,
+                onRequestAccess = onRequestMediaAccess,
+                onTogglePlayback = onTogglePlayback,
+                onOpenPlayer = onOpenPlayer,
+            )
+        }
 
         item {
             SectionLabel("Noise control")
@@ -184,6 +215,190 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingSection(
+    state: NowPlayingState,
+    onRequestAccess: () -> Unit,
+    onTogglePlayback: () -> Unit,
+    onOpenPlayer: (String?) -> Unit,
+) {
+    when {
+        !state.access -> MediaAccessCard(onRequestAccess)
+        state.track == null -> NothingPlayingCard()
+        else -> TrackCard(state.track, onTogglePlayback, onOpenPlayer)
+    }
+}
+
+@Composable
+private fun MediaAccessCard(onRequestAccess: () -> Unit) {
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = Mint,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Show what's playing",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                )
+                Text(
+                    "Album art, title and a tint that follows the cover. Read locally from the media session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) {
+            Text("Allow notification access")
+        }
+    }
+}
+
+@Composable
+private fun NothingPlayingCard() {
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = TextTertiary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Nothing playing",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextTertiary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackCard(
+    track: NowPlaying,
+    onTogglePlayback: () -> Unit,
+    onOpenPlayer: (String?) -> Unit,
+) {
+    val base by animateColorAsState(Color(track.color), label = "now-playing-tint")
+    val shape = RoundedCornerShape(24.dp)
+    val deep = base.copy(alpha = 0.52f).compositeOver(Color(0xFF0E0F11))
+    val highlight = base.copy(alpha = 0.28f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(deep, Color(0xFF17191D)),
+                ),
+            )
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(highlight, Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.1f, 0f),
+                        radius = size.width * 0.9f,
+                    ),
+                )
+            }
+            .border(1.dp, base.copy(alpha = 0.42f), shape)
+            .clickable { onOpenPlayer(track.packageName) },
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArt(track.artwork, base)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    (track.appLabel ?: "Now playing").uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.66f),
+                    letterSpacing = 1.1.sp,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                track.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                    Text(
+                        artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                track.album?.takeIf { it.isNotBlank() && it != track.artist }?.let { album ->
+                    Text(
+                        album,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.55f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier.size(44.dp).clickable(onClick = onTogglePlayback),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        if (track.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (track.isPlaying) "Pause" else "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumArt(artwork: Bitmap?, accent: Color) {
+    val artShape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .size(82.dp)
+            .clip(artShape)
+            .background(Color.Black.copy(alpha = 0.28f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), artShape),
+    ) {
+        if (artwork != null) {
+            Image(
+                bitmap = artwork.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(82.dp),
+            )
+        } else {
+            Icon(
+                Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = accent.copy(alpha = 0.9f),
+                modifier = Modifier.size(32.dp).align(Alignment.Center),
+            )
         }
     }
 }

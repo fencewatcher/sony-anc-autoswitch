@@ -40,6 +40,14 @@ class Settings(context: Context) {
         prefs.edit().putBoolean("auto_ambient_${address.orEmpty()}", value).apply()
     }
 
+    /** 0 standard, 1 high, 2 low — the noise-adaptive sensitivity byte. */
+    fun adaptiveSensitivity(address: String?): Int =
+        prefs.getInt("adaptive_sensitivity_${address.orEmpty()}", 0).coerceIn(0, 2)
+
+    fun setAdaptiveSensitivity(address: String?, value: Int) {
+        prefs.edit().putInt("adaptive_sensitivity_${address.orEmpty()}", value.coerceIn(0, 2)).apply()
+    }
+
     private companion object {
         const val KEY_SELECTED = "selected_address"
         const val KEY_PAUSED = "automations_paused"

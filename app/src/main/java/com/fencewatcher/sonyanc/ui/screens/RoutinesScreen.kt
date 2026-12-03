@@ -75,6 +75,7 @@ private val quickAccessValues = listOf(
 private val eqIds = listOf(0x00, 0x30, 0x31, 0x32, 0x33, 0xA0, 0xA1, 0xA2)
 private val levelOptions = listOf(5, 10, 15, 20)
 private val voiceOptions = listOf(-2, -1, 0, 1, 2)
+private val sensitivityOptions = listOf(0, 1, 2)
 
 @Composable
 fun RoutinesScreen(
@@ -404,6 +405,7 @@ private fun ActionEditor(
                             ActionType.SET_AMBIENT_LEVEL -> action.copy(type = type, value = 10)
                             ActionType.SET_EQ_PRESET -> action.copy(type = type, presetId = 0x30)
                             ActionType.SET_VOICE_GUIDANCE -> action.copy(type = type, value = 0)
+                            ActionType.SET_ADAPTIVE_SENSITIVITY -> action.copy(type = type, value = 0)
                             ActionType.SET_AUTO_POWER -> action.copy(type = type, power = AutoPowerMode.WHEN_TAKEN_OFF)
                             in ActionType.TOGGLES -> action.copy(type = type, value = 1)
                             else -> action.copy(type = type)
@@ -432,6 +434,13 @@ private fun ActionEditor(
                     options = eqIds,
                     optionLabel = { RulesStore.presetName(it) },
                     onSelect = { onChange(action.copy(presetId = it)) },
+                )
+                ActionType.SET_ADAPTIVE_SENSITIVITY -> SelectionRow(
+                    label = "Sensitivity",
+                    value = RulesStore.sensitivityLabel(action.value),
+                    options = sensitivityOptions,
+                    optionLabel = { RulesStore.sensitivityLabel(it) },
+                    onSelect = { onChange(action.copy(value = it)) },
                 )
                 ActionType.SET_AUTO_POWER -> SelectionRow(
                     label = "State",

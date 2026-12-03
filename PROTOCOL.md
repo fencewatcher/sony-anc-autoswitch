@@ -97,8 +97,11 @@ Nine-byte payload, verified against a live XM6 and the decompiled
 | 4 | `NcAsmMode` | `0` NC, `1` ASM |
 | 5 | `AmbientSoundMode` | `0` normal, `1` voice |
 | 6 | ambient level | 1–20 |
-| 7 | noise-adaptive / auto ambient | `0`/`1` |
+| 7 | noise adaptive on/off | `0`/`1` |
 | 8 | `NoiseAdaptiveSensitivity` | `0` standard, `1` high, `2` low |
+
+Byte 8 is exposed in the UI as **Noise adaptive sensitivity**; the setting is
+sent with every mode change, so switching modes does not reset it.
 
 Decoding the effective mode:
 

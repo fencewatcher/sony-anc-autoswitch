@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -44,7 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.fencewatcher.sonyanc.SonyAncApp
-import com.fencewatcher.sonyanc.data.Settings
+import com.fencewatcher.sonyanc.data.NowPlayingMonitor
+import com.fencewatcher.sonyanc.data.Settings as AppSettings
 import com.fencewatcher.sonyanc.device.HeadphoneController
 import com.fencewatcher.sonyanc.rules.RulesStore
 import com.fencewatcher.sonyanc.service.AncService
@@ -61,6 +63,7 @@ import com.fencewatcher.sonyanc.ui.theme.Surface
 class MainActivity : ComponentActivity() {
 
     private lateinit var controller: HeadphoneController
+    private lateinit var nowPlaying: NowPlayingMonitor
     private var permissionsGranted by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
@@ -72,6 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         controller = (application as SonyAncApp).controller
+        nowPlaying = (application as SonyAncApp).nowPlaying
         permissionsGranted = hasPermissions()
         if (!permissionsGranted) permissionLauncher.launch(requiredPermissions())
 
@@ -79,6 +83,7 @@ class MainActivity : ComponentActivity() {
             SonyTheme {
                 AppRoot(
                     controller = controller,
+                    nowPlaying = nowPlaying,
                     permissionsGranted = permissionsGranted,
                     requestPermissions = { permissionLauncher.launch(requiredPermissions()) },
                     startService = ::startService,
@@ -86,6 +91,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        nowPlaying.refreshAccess()
+        permissionsGranted = hasPermissions()
     }
 
     private fun hasPermissions(): Boolean =
@@ -139,6 +150,7 @@ private fun DebugOverlay(controller: HeadphoneController) {
 @Composable
 private fun AppRoot(
     controller: HeadphoneController,
+    nowPlaying: NowPlayingMonitor,
     permissionsGranted: Boolean,
     requestPermissions: () -> Unit,
     startService: (String) -> Unit,
@@ -146,7 +158,8 @@ private fun AppRoot(
 ) {
     val context = LocalContext.current
     val state by controller.state.collectAsState()
-    val settings = remember { Settings(context) }
+    val media by nowPlaying.state.collectAsState()
+    val settings = remember { AppSettings(context) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var paired by remember { mutableStateOf(scanPaired(context)) }
@@ -242,6 +255,18 @@ private fun AppRoot(
         when (Tab.entries[tab]) {
             Tab.HOME -> HomeScreen(
                 state = state,
+                nowPlaying = media,
+                onRequestMediaAccess = {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                },
+                onTogglePlayback = nowPlaying::togglePlayback,
+                onOpenPlayer = { packageName ->
+                    packageName?.let { pkg ->
+                        context.packageManager.getLaunchIntentForPackage(pkg)?.let {
+                            context.startActivity(it)
+                        }
+                    }
+                },
                 onStart = { startWithPermissions(state.address ?: paired.firstOrNull()?.address) },
                 onStop = stopService,
                 onRetry = controller::reconnectNow,
@@ -258,6 +283,7 @@ private fun AppRoot(
                 onAmbientLevel = controller::setAmbientLevel,
                 onVoicePassthrough = controller::setVoicePassthrough,
                 onAutoAmbient = controller::setAutoAmbient,
+                onAdaptiveSensitivity = controller::setAdaptiveSensitivity,
                 onEqPreset = controller::setEqPreset,
                 onEqBands = { controller.setEqBands(state.eq?.presetId ?: 0xA0, it) },
                 onSpeakToChat = controller::setSpeakToChat,

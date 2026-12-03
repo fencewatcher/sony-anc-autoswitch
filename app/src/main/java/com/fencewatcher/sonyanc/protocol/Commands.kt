@@ -168,6 +168,7 @@ object Commands {
         ambientLevel: Int = 20,
         voicePassthrough: Boolean = false,
         autoAmbient: Boolean = false,
+        adaptiveSensitivity: Int = 0,
     ): MdrRequest {
         val onOff = if (mode == NoiseMode.OFF) 0x00 else 0x01
         val modeByte = if (mode == NoiseMode.AMBIENT) 0x01 else 0x00
@@ -178,7 +179,7 @@ object Commands {
                 if (voicePassthrough) 0x01 else 0x00,
                 ambientLevel.coerceIn(1, 20).toByte(),
                 if (autoAmbient) 0x01 else 0x00,
-                0x00,
+                adaptiveSensitivity.coerceIn(0, 2).toByte(),
             ),
         )
     }

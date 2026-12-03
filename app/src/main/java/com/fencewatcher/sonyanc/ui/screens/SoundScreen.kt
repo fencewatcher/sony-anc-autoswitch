@@ -52,6 +52,7 @@ fun SoundScreen(
     onAmbientLevel: (Int) -> Unit,
     onVoicePassthrough: (Boolean) -> Unit,
     onAutoAmbient: (Boolean) -> Unit,
+    onAdaptiveSensitivity: (Int) -> Unit,
     onEqPreset: (Int) -> Unit,
     onEqBands: (IntArray) -> Unit,
     onSpeakToChat: (Boolean) -> Unit,
@@ -100,14 +101,35 @@ fun SoundScreen(
                         onCheckedChange = onVoicePassthrough,
                     )
                     SwitchRow(
-                        title = "Auto ambient",
-                        subtitle = "Noise-adaptive ambient level",
+                        title = "Noise adaptive",
+                        subtitle = "Adjusts the ambient level to your surroundings",
                         checked = noise.autoAmbient,
                         enabled = connected,
                         onCheckedChange = onAutoAmbient,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SelectableChip(
+                            text = "Standard",
+                            selected = noise.adaptiveSensitivity == 0,
+                            enabled = connected,
+                            onClick = { onAdaptiveSensitivity(0) },
+                        )
+                        SelectableChip(
+                            text = "High",
+                            selected = noise.adaptiveSensitivity == 1,
+                            enabled = connected,
+                            onClick = { onAdaptiveSensitivity(1) },
+                        )
+                        SelectableChip(
+                            text = "Low",
+                            selected = noise.adaptiveSensitivity == 2,
+                            enabled = connected,
+                            onClick = { onAdaptiveSensitivity(2) },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "Changes apply when ambient mode is active.",
+                        "Sensitivity applies when noise adaptive is on. Changes take effect in ambient mode.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextTertiary,
                     )

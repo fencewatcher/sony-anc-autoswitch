@@ -48,6 +48,10 @@ class ProtocolTest {
         val off = Payloads.noise(hex("69 19 00 00 01 00 14 00 00"))
         assertEquals(NoiseMode.OFF, off?.mode)
         assertEquals(20, off?.ambientLevel)
+
+        val adaptive = Payloads.noise(hex("69 19 01 01 01 01 0c 01 02"))
+        assertEquals(true, adaptive?.autoAmbient)
+        assertEquals(2, adaptive?.adaptiveSensitivity)
     }
 
     @Test
@@ -57,6 +61,9 @@ class ProtocolTest {
 
         val ambient = Commands.noiseSet(NoiseMode.AMBIENT, 12, true, false).payload
         assertArrayEquals(hex("68 19 01 01 01 01 0c 00 00"), ambient)
+
+        val adaptive = Commands.noiseSet(NoiseMode.AMBIENT, 12, true, true, 2).payload
+        assertArrayEquals(hex("68 19 01 01 01 01 0c 01 02"), adaptive)
 
         val off = Commands.noiseSet(NoiseMode.OFF, 20, false, false).payload
         assertArrayEquals(hex("68 19 01 00 00 00 14 00 00"), off)

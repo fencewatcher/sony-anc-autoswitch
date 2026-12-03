@@ -8,6 +8,8 @@ data class NoiseState(
     val ambientLevel: Int,
     val voicePassthrough: Boolean,
     val autoAmbient: Boolean,
+    /** Byte 8 of the 0x19 payload: 0 standard, 1 high, 2 low. */
+    val adaptiveSensitivity: Int = 0,
 )
 
 data class BatteryReading(val percent: Int, val charging: Int)
@@ -70,6 +72,7 @@ object Payloads {
             ambientLevel = (p[6].toInt() and 0xFF).coerceIn(1, 20),
             voicePassthrough = (p[5].toInt() and 0xFF) == 0x01,
             autoAmbient = (p[7].toInt() and 0xFF) == 0x01,
+            adaptiveSensitivity = (p[8].toInt() and 0xFF).takeIf { it in 0..2 } ?: 0,
         )
     }
 

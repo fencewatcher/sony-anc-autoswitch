@@ -43,7 +43,8 @@ enum class ActionType(val id: String, val label: String) {
     SET_BGM("bgm", "BGM"),
     SET_UPMIX("upmix", "Upmix / Cinema"),
     SET_VOICE_PASSTHROUGH("voice_passthrough", "Voice passthrough"),
-    SET_AUTO_AMBIENT("auto_ambient", "Auto ambient"),
+    SET_AUTO_AMBIENT("auto_ambient", "Noise adaptive"),
+    SET_ADAPTIVE_SENSITIVITY("adaptive_sensitivity", "Noise adaptive sensitivity"),
     SET_AUTO_POWER("auto_power", "Auto power off"),
     SET_VOICE_GUIDANCE("voice_guidance", "Voice guidance volume"),
     ;
@@ -300,6 +301,8 @@ object RulesStore {
             ActionType.SET_MODE -> "Set ${action.mode.label.lowercase()}"
             ActionType.SET_AMBIENT_LEVEL -> "Set ambient level to ${action.value}"
             ActionType.SET_EQ_PRESET -> "Set EQ to ${presetName(action.presetId)}"
+            ActionType.SET_ADAPTIVE_SENSITIVITY ->
+                "Noise adaptive sensitivity: ${sensitivityLabel(action.value)}"
             ActionType.SET_AUTO_POWER -> "Auto power off: ${action.power.label.lowercase()}"
             ActionType.SET_VOICE_GUIDANCE -> "Voice guidance volume ${action.value}"
             else -> action.type.label
@@ -331,6 +334,12 @@ object RulesStore {
     fun clock(minuteOfDay: Int): String {
         val minute = ((minuteOfDay % 1440) + 1440) % 1440
         return "%02d:%02d".format(minute / 60, minute % 60)
+    }
+
+    fun sensitivityLabel(value: Int): String = when (value) {
+        1 -> "High"
+        2 -> "Low"
+        else -> "Standard"
     }
 
     fun presetName(id: Int): String = when (id) {

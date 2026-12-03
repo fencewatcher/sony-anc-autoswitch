@@ -19,6 +19,7 @@ class FrameEventsTest {
         val noise = events[0] as DeviceEvent.Noise
         assertEquals(NoiseMode.NC, noise.state.mode)
         assertEquals(20, noise.state.ambientLevel)
+        assertEquals(0, noise.state.adaptiveSensitivity)
     }
 
     @Test

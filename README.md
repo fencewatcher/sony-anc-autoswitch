@@ -18,13 +18,16 @@ not be verified against real hardware.
   Triggers include playback, connect/disconnect, put on/taken off, battery low,
   and on-device activity (still / walking / running / vehicle).
 - **Full manual control** — NC / Ambient / Off, ambient level 1–20, voice
-  passthrough, auto ambient.
+  passthrough, noise adaptive with Standard / High / Low sensitivity.
 - **10-band EQ** — presets plus a draggable curve for Custom and User 1/2.
   Everything shown is read back from the headset.
 - **Audio features** — DSEE Extreme, BGM, upmix, speak-to-chat,
   pause-when-taken-off, voice guidance volume, auto power off.
 - **Multipoint** — connected sources, active source switching, playback lock
   ("Fix Playback"), unpair, pairing mode.
+- **Now playing card** — title, artist, album, album art and a gradient tint
+  sampled from the cover. Reads the active media session locally; notification
+  access is used only for metadata, never to read notification content.
 - **Battery** — live level and a context-aware time-to-empty estimate, with a
   14-day history screen.
 - **Frame log** — every TX/RX frame with a timestamp and table, reachable from

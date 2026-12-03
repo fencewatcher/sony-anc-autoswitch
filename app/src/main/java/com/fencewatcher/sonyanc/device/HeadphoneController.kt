@@ -685,17 +685,21 @@ class HeadphoneController(context: Context) {
 
     fun setMode(mode: NoiseMode) {
         val current = _state.value.noise
-        val level = current?.ambientLevel ?: settings.ambientLevel(_state.value.address)
-        val voice = current?.voicePassthrough
-            ?: settings.voicePassthrough(_state.value.address)
-        val auto = current?.autoAmbient ?: settings.autoAmbient(_state.value.address)
+        val address = _state.value.address
+        val level = current?.ambientLevel ?: settings.ambientLevel(address)
+        val voice = current?.voicePassthrough ?: settings.voicePassthrough(address)
+        val adaptive = current?.autoAmbient ?: settings.autoAmbient(address)
+        val sensitivity = current?.adaptiveSensitivity ?: settings.adaptiveSensitivity(address)
         // Optimistic: the selector should react immediately, then the readback
         // confirms or corrects it.
         _state.update {
-            it.copy(noise = NoiseState(mode, level, voice, auto))
+            it.copy(noise = NoiseState(mode, level, voice, adaptive, sensitivity))
         }
         scope.launch {
-            link?.request(Commands.noiseSet(mode, level, voice, auto), attempts = 1)
+            link?.request(
+                Commands.noiseSet(mode, level, voice, adaptive, sensitivity),
+                attempts = 1,
+            )
             link?.request(Commands.noiseGet(), attempts = 1)
         }
     }
@@ -705,7 +709,7 @@ class HeadphoneController(context: Context) {
         settings.setAmbientLevel(address, level)
         val current = _state.value.noise ?: return
         if (current.mode == NoiseMode.AMBIENT) {
-            applyAmbient(level, current.voicePassthrough, current.autoAmbient)
+            applyAmbient(level, current.voicePassthrough, current.autoAmbient, current.adaptiveSensitivity)
         }
     }
 
@@ -713,7 +717,7 @@ class HeadphoneController(context: Context) {
         settings.setVoicePassthrough(_state.value.address, on)
         val current = _state.value.noise ?: return
         if (current.mode == NoiseMode.AMBIENT) {
-            applyAmbient(current.ambientLevel, on, current.autoAmbient)
+            applyAmbient(current.ambientLevel, on, current.autoAmbient, current.adaptiveSensitivity)
         }
     }
 
@@ -721,16 +725,29 @@ class HeadphoneController(context: Context) {
         settings.setAutoAmbient(_state.value.address, on)
         val current = _state.value.noise ?: return
         if (current.mode == NoiseMode.AMBIENT) {
-            applyAmbient(current.ambientLevel, current.voicePassthrough, on)
+            applyAmbient(current.ambientLevel, current.voicePassthrough, on, current.adaptiveSensitivity)
         }
     }
 
-    private fun applyAmbient(level: Int, voice: Boolean, auto: Boolean) {
+    /** 0 standard, 1 high, 2 low. Applied immediately when ambient is active. */
+    fun setAdaptiveSensitivity(value: Int) {
+        val address = _state.value.address
+        settings.setAdaptiveSensitivity(address, value)
+        val current = _state.value.noise ?: return
+        if (current.mode == NoiseMode.AMBIENT) {
+            applyAmbient(current.ambientLevel, current.voicePassthrough, current.autoAmbient, value)
+        }
+    }
+
+    private fun applyAmbient(level: Int, voice: Boolean, adaptive: Boolean, sensitivity: Int) {
         _state.update {
-            it.copy(noise = NoiseState(NoiseMode.AMBIENT, level, voice, auto))
+            it.copy(noise = NoiseState(NoiseMode.AMBIENT, level, voice, adaptive, sensitivity))
         }
         scope.launch {
-            link?.request(Commands.noiseSet(NoiseMode.AMBIENT, level, voice, auto), attempts = 1)
+            link?.request(
+                Commands.noiseSet(NoiseMode.AMBIENT, level, voice, adaptive, sensitivity),
+                attempts = 1,
+            )
             link?.request(Commands.noiseGet(), attempts = 1)
         }
     }
@@ -903,9 +920,14 @@ class HeadphoneController(context: Context) {
                         ?: settings.ambientLevel(address)
                     val voice = _state.value.noise?.voicePassthrough
                         ?: settings.voicePassthrough(address)
-                    val auto = _state.value.noise?.autoAmbient
+                    val adaptive = _state.value.noise?.autoAmbient
                         ?: settings.autoAmbient(address)
-                    link?.request(Commands.noiseSet(target, level, voice, auto), attempts = 1)
+                    val sensitivity = _state.value.noise?.adaptiveSensitivity
+                        ?: settings.adaptiveSensitivity(address)
+                    link?.request(
+                        Commands.noiseSet(target, level, voice, adaptive, sensitivity),
+                        attempts = 1,
+                    )
                     link?.request(Commands.noiseGet(), attempts = 1)
                 }
             }
@@ -918,6 +940,7 @@ class HeadphoneController(context: Context) {
                         action.value,
                         current?.voicePassthrough ?: settings.voicePassthrough(address),
                         current?.autoAmbient ?: settings.autoAmbient(address),
+                        current?.adaptiveSensitivity ?: settings.adaptiveSensitivity(address),
                     ),
                     attempts = 1,
                 )
@@ -947,6 +970,7 @@ class HeadphoneController(context: Context) {
                         current.ambientLevel,
                         action.value != 0,
                         current.autoAmbient,
+                        current.adaptiveSensitivity,
                     ),
                     attempts = 1,
                 )
@@ -960,9 +984,25 @@ class HeadphoneController(context: Context) {
                         current.ambientLevel,
                         current.voicePassthrough,
                         action.value != 0,
+                        current.adaptiveSensitivity,
                     ),
                     attempts = 1,
                 )
+            }
+            ActionType.SET_ADAPTIVE_SENSITIVITY -> {
+                settings.setAdaptiveSensitivity(address, action.value)
+                val current = _state.value.noise ?: return
+                link?.request(
+                    Commands.noiseSet(
+                        NoiseMode.AMBIENT,
+                        current.ambientLevel,
+                        current.voicePassthrough,
+                        current.autoAmbient,
+                        action.value,
+                    ),
+                    attempts = 1,
+                )
+                link?.request(Commands.noiseGet(), attempts = 1)
             }
             ActionType.SET_AUTO_POWER -> {
                 val value = if (action.power == AutoPowerMode.NEVER) {
