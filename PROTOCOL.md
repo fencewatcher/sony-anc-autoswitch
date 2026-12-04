@@ -251,7 +251,36 @@ success while locking nothing.
 
 Pairing mode is exactly `btMode == INQUIRY_SCAN && enableDisable == ENABLE`.
 
-## 10. Voice guidance — T2 only
+## 10. Playback controller — T1
+
+The headset relays the **active AVRCP source's** metadata. This is the only
+source that follows a laptop/tablet when the phone is silent.
+
+| Request | Reply | Meaning |
+|---|---|---|
+| `A2 <type>` | `A3 <type> …` | playback status |
+| `A6 <type>` | `A7 <type> …` | four name chunks |
+| `A4 <type> 01 <control>` | `A3 …` | pause/play through the headset |
+| `A9 <type> …` | — | metadata notification |
+
+`<type>` is `1`–`3`; use `2` (`PLAYBACK_CONTROL_WITH_CALL_VOLUME_ADJUSTMENT_AND_FUNCTION_CHANGE`)
+on the XM6.
+
+Status reply (type 2, six bytes):
+`A3 02 <enable> <playbackStatus> <musicCallStatus> <enable>`.
+`playbackStatus`: `0` unsettled, `1` play, `2` pause, `3` stop.
+
+Metadata reply/notification: `A7/A9 <type>` followed by **four** chunks in this
+order: track, album, artist, genre. Each chunk is `status` (one byte), `length`
+(one byte, ≤128), then UTF-8 bytes. Status: `0` unsettled, `1` nothing, `2`
+settled. Sony's own mini player reads exactly these four strings; when
+`track` is `NOTHING` it shows "Unknown track/artist".
+
+There is no artwork in this family. Album art, source package and colour remain
+phone-side; the app only pairs phone art with headset names when the titles
+match.
+
+## 11. Voice guidance — T2 only
 
 ```
 46 20                   -> 47 20 <value>
@@ -262,7 +291,7 @@ Pairing mode is exactly `btMode == INQUIRY_SCAN && enableDisable == ENABLE`.
 
 On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
 
-## 11. Confidence and known-wrong claims
+## 12. Confidence and known-wrong claims
 
 | Claim | Confidence |
 |---|---|
@@ -278,6 +307,7 @@ On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
 | LE Audio set field order | **unverified**; query only |
 | Custom EQ subtype `00` vs `04` | `00` used by the app; both read forms answer |
 | Peripheral device-list subtype `0x02` | hardware-verified |
+| Playback names `A6/A7`, status `A2/A3`, control `A4` | decompile; XM6 capture pending |
 
 Claims that were wrong in earlier documentation, retained as warnings:
 
@@ -287,7 +317,7 @@ Claims that were wrong in earlier documentation, retained as warnings:
 - "Notifications are never request+1." — **False for SET commands.** `F8→F9`
   is a notify, which is why requests must also match the table.
 
-## 12. Open
+## 13. Open
 
 - Capability bitmap `07 00` is not decoded; the app discovers features by
   asking, not by trusting it.

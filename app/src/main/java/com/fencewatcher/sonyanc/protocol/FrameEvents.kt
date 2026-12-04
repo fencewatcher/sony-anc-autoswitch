@@ -32,6 +32,11 @@ sealed interface DeviceEvent {
     data class PlaybackFixed(val fixed: Boolean) : DeviceEvent
     data class SourceSwitch(val result: SourceSwitchResult) : DeviceEvent
     data class PairingMode(val active: Boolean) : DeviceEvent
+
+    /** Names/status of the active AVRCP source, relayed by the headset. */
+    data class HeadsetTrack(val metadata: com.fencewatcher.sonyanc.protocol.HeadsetMetadata) : DeviceEvent
+    /** 1 play, 2 pause, 3 stop. */
+    data class HeadsetPlayback(val status: Int) : DeviceEvent
 }
 
 /**
@@ -125,6 +130,14 @@ object FrameEvents {
 
             0x35, 0x33 -> Payloads.pairingMode(p)
                 ?.let { listOf(DeviceEvent.PairingMode(it)) }
+                ?: emptyList()
+
+            0xA7, 0xA9 -> playbackMetadata(p)
+                ?.let { listOf(DeviceEvent.HeadsetTrack(it)) }
+                ?: emptyList()
+
+            0xA3, 0xA5 -> playbackStatus(p)
+                ?.let { listOf(DeviceEvent.HeadsetPlayback(it)) }
                 ?: emptyList()
 
             else -> emptyList()

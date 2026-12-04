@@ -260,6 +260,7 @@ private fun AppRoot(
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 },
                 onTogglePlayback = nowPlaying::togglePlayback,
+                onToggleHeadsetPlayback = controller::togglePlayback,
                 onOpenPlayer = { packageName ->
                     packageName?.let { pkg ->
                         context.packageManager.getLaunchIntentForPackage(pkg)?.let {

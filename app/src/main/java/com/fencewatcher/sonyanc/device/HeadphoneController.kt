@@ -79,6 +79,7 @@ class HeadphoneController(context: Context) {
     private var connectionJob: Job? = null
     private var pollJob: Job? = null
     private var slowPollJob: Job? = null
+    private var trackPollJob: Job? = null
     private val queryMutex = Mutex()
 
     private var connector: BluetoothConnector? = null
@@ -93,6 +94,7 @@ class HeadphoneController(context: Context) {
     private var lastAclReconnectAt = 0L
     private var powerOffRequested = false
     private var batteryLowFired = false
+    private var playbackSupported = false
 
     private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val aclCooldownMs = 30_000L
@@ -219,6 +221,8 @@ class HeadphoneController(context: Context) {
                 eq = null,
                 eqBusy = false,
                 name = null,
+                headsetTrack = null,
+                headsetPlaybackStatus = null,
                 autoPower = null,
                 speakToChat = null,
                 speakToChatSensitivity = null,
@@ -246,6 +250,8 @@ class HeadphoneController(context: Context) {
         slowPollJob = null
         pollJob?.cancel()
         pollJob = null
+        trackPollJob?.cancel()
+        trackPollJob = null
         framesJob?.cancel()
         framesJob = null
         link?.close()
@@ -384,6 +390,7 @@ class HeadphoneController(context: Context) {
                 handshake(newLink)
                 queryAll()
                 startPolling()
+                startTrackPolling()
                 runAutomation(Trigger.DEVICE_CONNECTED)
 
                 newLink.awaitClosed()
@@ -393,6 +400,8 @@ class HeadphoneController(context: Context) {
                 if (link === newLink) link = null
                 pollJob?.cancel()
                 pollJob = null
+                trackPollJob?.cancel()
+                trackPollJob = null
                 resetLinkReadouts()
 
                 if (!_state.value.running) return
@@ -521,6 +530,8 @@ class HeadphoneController(context: Context) {
                 Commands.sourceSwitchGet(),
                 Commands.pairingModeGet(),
                 Commands.voiceGuidanceGet(),
+                Commands.playbackMetadataGet(),
+                Commands.playbackStatusGet(),
             )
             for (request in requests) {
                 if (link == null) return
@@ -547,6 +558,8 @@ class HeadphoneController(context: Context) {
                         Commands.quickAccessEnabledGet(),
                         Commands.quickAccessFunctionsGet(),
                         Commands.upscalingStatusGet(),
+                        Commands.playbackMetadataGet(),
+                        Commands.playbackStatusGet(),
                     )
                     for (request in requests) {
                         if (link == null) break
@@ -555,6 +568,19 @@ class HeadphoneController(context: Context) {
                 } finally {
                     queryMutex.unlock()
                 }
+            }
+        }
+    }
+
+    private fun startTrackPolling() {
+        trackPollJob?.cancel()
+        trackPollJob = scope.launch {
+            while (scope.isActive && _state.value.running && link != null) {
+                delay(15_000)
+                if (!scope.isActive || link == null) break
+                if (!playbackSupported) break
+                link?.request(Commands.playbackMetadataGet(), attempts = 1)
+                link?.request(Commands.playbackStatusGet(), attempts = 1)
             }
         }
     }
@@ -571,8 +597,11 @@ class HeadphoneController(context: Context) {
                 leAudio = null,
                 upscalingStatus = null,
                 upscalingEffect = null,
+                headsetTrack = null,
+                headsetPlaybackStatus = null,
             )
         }
+        playbackSupported = false
     }
 
     // ---- Incoming frames ----
@@ -666,6 +695,26 @@ class HeadphoneController(context: Context) {
                 if (event.result.ok) scope.launch { requestDeviceList() }
             }
             is DeviceEvent.PairingMode -> _state.update { it.copy(pairingMode = event.active) }
+            is DeviceEvent.HeadsetTrack -> {
+                if (!playbackSupported) {
+                    playbackSupported = true
+                    startTrackPolling()
+                }
+                val metadata = event.metadata
+                if (metadata.trackSettled) {
+                    _state.update { it.copy(headsetTrack = metadata) }
+                } else if (metadata.trackStatus == com.fencewatcher.sonyanc.protocol.NAME_NOTHING) {
+                    _state.update { it.copy(headsetTrack = null) }
+                }
+            }
+            is DeviceEvent.HeadsetPlayback -> {
+                if (!playbackSupported) {
+                    playbackSupported = true
+                    startTrackPolling()
+                }
+                _state.update { it.copy(headsetPlaybackStatus = event.status) }
+                applyMediaPlaying(event.status == 1)
+            }
         }
     }
 
@@ -1020,6 +1069,19 @@ class HeadphoneController(context: Context) {
         }
     }
 
+    fun togglePlayback() {
+        val control = if (_state.value.headsetPlaybackStatus == 1) {
+            Commands.PLAYBACK_CONTROL_PAUSE
+        } else {
+            Commands.PLAYBACK_CONTROL_PLAY
+        }
+        scope.launch {
+            link?.request(Commands.playbackControl(control), attempts = 1)
+            delay(120)
+            link?.request(Commands.playbackStatusGet(), attempts = 1)
+        }
+    }
+
     private suspend fun queryNoise(): NoiseState? {
         val reply = link?.request(Commands.noiseGet(), attempts = 1) ?: return null
         val noise = Payloads.noise(reply) ?: return null
@@ -1036,6 +1098,13 @@ class HeadphoneController(context: Context) {
     }
 
     private fun onMediaChanged(playing: Boolean) {
+        // When the headset reports the active source, it is authoritative:
+        // the phone may be silent while a laptop is playing through the XM6.
+        if (_state.value.headsetPlaybackStatus != null) return
+        applyMediaPlaying(playing)
+    }
+
+    private fun applyMediaPlaying(playing: Boolean) {
         if (_state.value.mediaPlaying == playing) return
         _state.update { it.copy(mediaPlaying = playing, batteryEstimate = estimateText()) }
         if (_state.value.automationsPaused) return

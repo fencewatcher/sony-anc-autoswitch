@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import com.fencewatcher.sonyanc.R
 import com.fencewatcher.sonyanc.data.EqPreset
 import com.fencewatcher.sonyanc.data.NowPlaying
+import com.fencewatcher.sonyanc.data.NowPlayingMerge
+import com.fencewatcher.sonyanc.protocol.HeadsetMetadata
 import com.fencewatcher.sonyanc.data.NowPlayingState
 import com.fencewatcher.sonyanc.device.ConnectionStatus
 import com.fencewatcher.sonyanc.device.HeadphoneState
@@ -82,6 +84,7 @@ fun HomeScreen(
     nowPlaying: NowPlayingState,
     onRequestMediaAccess: () -> Unit,
     onTogglePlayback: () -> Unit,
+    onToggleHeadsetPlayback: () -> Unit,
     onOpenPlayer: (String?) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -102,9 +105,12 @@ fun HomeScreen(
 
         item {
             NowPlayingSection(
-                state = nowPlaying,
+                phone = nowPlaying,
+                headsetTrack = state.headsetTrack,
+                headsetStatus = state.headsetPlaybackStatus,
                 onRequestAccess = onRequestMediaAccess,
-                onTogglePlayback = onTogglePlayback,
+                onTogglePhone = onTogglePlayback,
+                onToggleHeadset = onToggleHeadsetPlayback,
                 onOpenPlayer = onOpenPlayer,
             )
         }
@@ -221,15 +227,29 @@ fun HomeScreen(
 
 @Composable
 private fun NowPlayingSection(
-    state: NowPlayingState,
+    phone: NowPlayingState,
+    headsetTrack: HeadsetMetadata?,
+    headsetStatus: Int?,
     onRequestAccess: () -> Unit,
-    onTogglePlayback: () -> Unit,
+    onTogglePhone: () -> Unit,
+    onToggleHeadset: () -> Unit,
     onOpenPlayer: (String?) -> Unit,
 ) {
+    val track = NowPlayingMerge.merge(phone.track, headsetTrack, headsetStatus)
     when {
-        !state.access -> MediaAccessCard(onRequestAccess)
-        state.track == null -> NothingPlayingCard()
-        else -> TrackCard(state.track, onTogglePlayback, onOpenPlayer)
+        track != null -> TrackCard(
+            track = track,
+            // With a headset status, control the active AVRCP source; a phone
+            // transport only makes sense when the card is phone-only.
+            onTogglePlayback = if (headsetTrack != null && headsetStatus != null) {
+                onToggleHeadset
+            } else {
+                onTogglePhone
+            },
+            onOpenPlayer = onOpenPlayer,
+        )
+        !phone.access -> MediaAccessCard(onRequestAccess)
+        else -> NothingPlayingCard()
     }
 }
 
@@ -251,7 +271,7 @@ private fun MediaAccessCard(onRequestAccess: () -> Unit) {
                     color = TextPrimary,
                 )
                 Text(
-                    "Album art, title and a tint that follows the cover. Read locally from the media session.",
+                    "Album art and a tint that follows the cover. Track names come from the headphones; art needs local media access.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextTertiary,
                 )
@@ -324,7 +344,7 @@ private fun TrackCard(
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    (track.appLabel ?: "Now playing").uppercase(),
+                    (track.appLabel ?: "Headphones").uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.66f),
                     letterSpacing = 1.1.sp,

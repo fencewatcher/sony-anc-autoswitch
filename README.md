@@ -26,8 +26,9 @@ not be verified against real hardware.
 - **Multipoint** — connected sources, active source switching, playback lock
   ("Fix Playback"), unpair, pairing mode.
 - **Now playing card** — title, artist, album, album art and a gradient tint
-  sampled from the cover. Reads the active media session locally; notification
-  access is used only for metadata, never to read notification content.
+  sampled from the cover. Track names come from the headset's playback
+  controller, so it also works when a laptop or another source is playing;
+  artwork/colour come from the phone media session when the title matches.
 - **Battery** — live level and a context-aware time-to-empty estimate, with a
   14-day history screen.
 - **Frame log** — every TX/RX frame with a timestamp and table, reachable from

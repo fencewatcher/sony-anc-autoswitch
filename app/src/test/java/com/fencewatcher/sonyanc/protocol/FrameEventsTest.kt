@@ -1,6 +1,7 @@
 package com.fencewatcher.sonyanc.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -93,6 +94,36 @@ class FrameEventsTest {
         val functions = FrameEvents.decode(frame(MdrTable.T1, "f7 0d 02 01 0c")).single()
             as DeviceEvent.QuickAccessFunctions
         assertEquals(listOf(1, 0x0C), functions.functions.toList())
+    }
+
+    @Test
+    fun `headset playback metadata is decoded from ret and ntfy param`() {
+        // A7 02 | status 2, len 4 "Song" | status 2, len 2 "LP" | status 2, len 2 "Me" | status 2, len 3 "Pop"
+        val payload = "a7 02 02 04 53 6f 6e 67 02 02 4c 50 02 02 4d 65 02 03 50 6f 70"
+        val event = FrameEvents.decode(frame(MdrTable.T1, payload)).single()
+        val meta = (event as DeviceEvent.HeadsetTrack).metadata
+        assertEquals("Song", meta.track)
+        assertEquals("LP", meta.album)
+        assertEquals("Me", meta.artist)
+        assertEquals("Pop", meta.genre)
+        assertTrue(meta.trackSettled)
+
+        val notify = "a9 02 01 04 53 6f 6e 67 01 00 01 00 01 00"
+        val empty = (FrameEvents.decode(frame(MdrTable.T1, notify)).single()
+            as DeviceEvent.HeadsetTrack).metadata
+        assertFalse(empty.trackSettled)
+    }
+
+    @Test
+    fun `headset playback status is decoded from ret and ntfy status`() {
+        assertEquals(
+            DeviceEvent.HeadsetPlayback(1),
+            FrameEvents.decode(frame(MdrTable.T1, "a3 02 01 01 00 01")).single(),
+        )
+        assertEquals(
+            DeviceEvent.HeadsetPlayback(2),
+            FrameEvents.decode(frame(MdrTable.T1, "a5 02 01 02 00 01")).single(),
+        )
     }
 
     @Test

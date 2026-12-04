@@ -240,3 +240,59 @@ object Payloads {
         return SourceSwitchResult(p[2].toInt() and 0xFF, mac)
     }
 }
+
+/**
+ * Track/album/artist/genre as reported by the headset's playback controller.
+ * The four names are UTF-8 with a status byte each; only SETTLED names are
+ * meaningful. The headset gets them from the active AVRCP source, so this is
+ * also the only way to see what a *different* source is playing.
+ */
+data class HeadsetMetadata(
+    val track: String,
+    val album: String,
+    val artist: String,
+    val genre: String,
+    val trackStatus: Int,
+) {
+    val trackSettled: Boolean get() = trackStatus == NAME_SETTLED && track.isNotBlank()
+}
+
+const val NAME_UNSETTLED = 0
+const val NAME_NOTHING = 1
+const val NAME_SETTLED = 2
+
+data class PlaybackMetadataChunk(val status: Int, val text: String)
+
+fun playbackMetadata(p: ByteArray): HeadsetMetadata? {
+    if (p.size < 4) return null
+    val type = p[1].toInt() and 0xFF
+    if (type !in 1..3) return null
+    val chunks = ArrayList<PlaybackMetadataChunk>(4)
+    var i = 2
+    while (i + 1 < p.size) {
+        val status = p[i].toInt() and 0xFF
+        val length = p[i + 1].toInt() and 0xFF
+        if (status > NAME_SETTLED) return null
+        if (i + 2 + length > p.size) return null
+        val text = String(p, i + 2, length, Charsets.UTF_8)
+        chunks += PlaybackMetadataChunk(status, text)
+        i += 2 + length
+    }
+    if (chunks.size != 4) return null
+    fun text(index: Int) = chunks[index].text.takeIf { chunks[index].status == NAME_SETTLED }.orEmpty()
+    return HeadsetMetadata(
+        track = text(0),
+        album = text(1),
+        artist = text(2),
+        genre = text(3),
+        trackStatus = chunks[0].status,
+    )
+}
+
+/** 1 play, 2 pause, 3 stop. */
+fun playbackStatus(p: ByteArray): Int? {
+    val type = p.getOrNull(1)?.toInt()?.and(0xFF) ?: return null
+    if (type !in 1..3 || p.size < 4) return null
+    val status = p[3].toInt() and 0xFF
+    return status.takeIf { it in 1..3 }
+}

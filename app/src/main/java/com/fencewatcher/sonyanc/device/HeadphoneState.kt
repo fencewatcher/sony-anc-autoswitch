@@ -1,6 +1,7 @@
 package com.fencewatcher.sonyanc.device
 
 import com.fencewatcher.sonyanc.protocol.EqReading
+import com.fencewatcher.sonyanc.protocol.HeadsetMetadata
 import com.fencewatcher.sonyanc.protocol.MultipointDevice
 import com.fencewatcher.sonyanc.protocol.NoiseState
 import com.fencewatcher.sonyanc.protocol.QuickAccessState
@@ -33,6 +34,10 @@ data class HeadphoneState(
 
     val mediaPlaying: Boolean = false,
     val automationsPaused: Boolean = false,
+    /** Track names relayed by the headset for its active AVRCP source. */
+    val headsetTrack: HeadsetMetadata? = null,
+    /** 1 play, 2 pause, 3 stop. */
+    val headsetPlaybackStatus: Int? = null,
 
     val autoPower: Int? = null,
     val speakToChat: Boolean? = null,
