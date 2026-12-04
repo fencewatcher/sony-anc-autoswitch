@@ -268,8 +268,9 @@ source that follows a laptop/tablet when the phone is silent.
 variant) is ignored by this unit; hardware capture on 2026-12-04 showed `A6 02`,
 `A2 02` and `A4 02` all going unanswered.
 
-The XM6 answers a metadata query with an **`A9` notification** (`A9 01`), not
-`A7`; the reply matcher accepts both. Status changes arrive as `A5 01`.
+The XM6 answers `A6 01` with **`A7 01`** and `A2 01` with `A3 01`; `A4 01`
+is acknowledged by `A5 01`. Unsolicited changes also arrive as `A9 01`
+(metadata) and `A5 01` (status). The reply matcher accepts both forms.
 
 Status reply, type 1 (five bytes): `A5 01 <enable> <playbackStatus> <callStatus>`
 — captured `A5 01 00 01 00` for playing. Type 2 adds a function-change byte
@@ -313,7 +314,7 @@ On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
 | LE Audio set field order | **unverified**; query only |
 | Custom EQ subtype `00` vs `04` | `00` used by the app; both read forms answer |
 | Peripheral device-list subtype `0x02` | hardware-verified |
-| Playback names `A6/A7`, status `A2/A3`, control `A4` | names/status hardware-captured; control pending |
+| Playback names `A6/A7`, status `A2/A3`, control `A4` | hardware-verified (2026-12-04) |
 
 Claims that were wrong in earlier documentation, retained as warnings:
 
