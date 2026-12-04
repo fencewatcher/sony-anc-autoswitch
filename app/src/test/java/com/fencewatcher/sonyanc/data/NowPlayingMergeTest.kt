@@ -49,6 +49,13 @@ class NowPlayingMergeTest {
     }
 
     @Test
+    fun `avrcp placeholders are not shown`() {
+        val placeholder = HeadsetMetadata("Not Provided", "Unavailable", "Unavailable", "Unavailable", 2)
+        assertEquals(phone("Song"), NowPlayingMerge.merge(phone("Song"), placeholder, 1))
+        assertNull(NowPlayingMerge.merge(null, placeholder, 1))
+    }
+
+    @Test
     fun `headset playback status controls the play glyph`() {
         val meta = metadata("Song")
         assertTrue(NowPlayingMerge.merge(null, meta, 1)?.isPlaying == true)

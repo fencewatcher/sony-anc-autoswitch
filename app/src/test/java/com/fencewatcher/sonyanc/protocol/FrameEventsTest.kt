@@ -115,7 +115,12 @@ class FrameEventsTest {
     }
 
     @Test
-    fun `headset playback status is decoded from ret and ntfy status`() {
+    fun `headset playback status is decoded for type 1 and type 2`() {
+        // Capture from the XM6: A5 01 00 01 00 -> playing, five bytes.
+        assertEquals(
+            DeviceEvent.HeadsetPlayback(1),
+            FrameEvents.decode(frame(MdrTable.T1, "a5 01 00 01 00")).single(),
+        )
         assertEquals(
             DeviceEvent.HeadsetPlayback(1),
             FrameEvents.decode(frame(MdrTable.T1, "a3 02 01 01 00 01")).single(),
@@ -124,6 +129,20 @@ class FrameEventsTest {
             DeviceEvent.HeadsetPlayback(2),
             FrameEvents.decode(frame(MdrTable.T1, "a5 02 01 02 00 01")).single(),
         )
+    }
+
+    @Test
+    fun `xm6 metadata notification type 1 decodes`() {
+        val p = "a9 01 02 0c 4e 6f 74 20 50 72 6f 76 69 64 65 64 " +
+            "02 0b 55 6e 61 76 61 69 6c 61 62 6c 65 " +
+            "02 0b 55 6e 61 76 61 69 6c 61 62 6c 65 " +
+            "02 0b 55 6e 61 76 61 69 6c 61 62 6c 65"
+        val meta = (FrameEvents.decode(frame(MdrTable.T1, p)).single()
+            as DeviceEvent.HeadsetTrack).metadata
+        assertEquals("Not Provided", meta.track)
+        assertEquals("Unavailable", meta.album)
+        assertEquals("Unavailable", meta.artist)
+        assertEquals("Unavailable", meta.genre)
     }
 
     @Test

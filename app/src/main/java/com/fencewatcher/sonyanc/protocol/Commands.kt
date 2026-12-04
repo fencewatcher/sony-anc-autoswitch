@@ -28,7 +28,10 @@ object Commands {
     const val NCASM_SET_PARAM = 0x68
     const val NCASM_TYPE_XM6 = 0x19
 
-    const val PLAYBACK_TYPE_FULL = 0x02
+    // XM6 answers type 1; type 2 is the variant with function change.
+    const val PLAYBACK_TYPE_WITH_CALL_VOLUME = 0x01
+    const val PLAYBACK_TYPE_WITH_CALL_VOLUME_AND_FUNCTION_CHANGE = 0x02
+    const val PLAYBACK_TYPE = PLAYBACK_TYPE_WITH_CALL_VOLUME
     const val PLAYBACK_CONTROL_PAUSE = 0x01
     const val PLAYBACK_CONTROL_PLAY = 0x07
 
@@ -328,14 +331,14 @@ object Commands {
     // ---- Playback controller (T1) ----
     // The headset relays the active AVRCP source's names and playback state.
 
-    fun playbackMetadataGet(type: Int = PLAYBACK_TYPE_FULL) =
-        req(byteArrayOf(0xA6.toByte(), type.toByte()))
+    fun playbackMetadataGet(type: Int = PLAYBACK_TYPE) =
+        req(byteArrayOf(0xA6.toByte(), type.toByte()), alternateReplies = setOf(0xA9))
 
-    fun playbackStatusGet(type: Int = PLAYBACK_TYPE_FULL) =
-        req(byteArrayOf(0xA2.toByte(), type.toByte()))
+    fun playbackStatusGet(type: Int = PLAYBACK_TYPE) =
+        req(byteArrayOf(0xA2.toByte(), type.toByte()), alternateReplies = setOf(0xA5))
 
-    fun playbackControl(control: Int, type: Int = PLAYBACK_TYPE_FULL) =
-        req(byteArrayOf(0xA4.toByte(), type.toByte(), 0x01, control.toByte()))
+    fun playbackControl(control: Int, type: Int = PLAYBACK_TYPE) =
+        req(byteArrayOf(0xA4.toByte(), type.toByte(), 0x01, control.toByte()), alternateReplies = setOf(0xA5))
 
     fun voiceGuidanceGet() = req(
         byteArrayOf(VOICE_GET_PARAM.toByte(), VOICE_TYPE_VOLUME.toByte()),
@@ -414,6 +417,9 @@ object Commands {
         MdrTable.T2,
     )
 
-    private fun req(payload: ByteArray, table: MdrTable = MdrTable.T1) =
-        MdrRequest(payload, table)
+    private fun req(
+        payload: ByteArray,
+        table: MdrTable = MdrTable.T1,
+        alternateReplies: Set<Int> = emptySet(),
+    ) = MdrRequest(payload, table, alternateReplies = alternateReplies)
 }

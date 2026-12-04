@@ -28,6 +28,8 @@ data class MdrRequest(
     val payload: ByteArray,
     val table: MdrTable,
     val timeoutMs: Long = 900L,
+    /** Replies that are functionally equivalent to `reply = request + 1`. */
+    val alternateReplies: Set<Int> = emptySet(),
 ) {
     val command: Int get() = payload[0].toInt() and 0xFF
 
@@ -38,6 +40,9 @@ data class MdrRequest(
      * table must not satisfy a pending request.
      */
     val expectedReply: Int get() = (command + 1) and 0xFF
+
+    fun accepts(command: Int): Boolean =
+        command == expectedReply || command in alternateReplies
 
     init {
         require(payload.isNotEmpty()) { "An MDR payload cannot be empty" }

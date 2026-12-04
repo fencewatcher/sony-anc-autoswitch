@@ -12,20 +12,28 @@ import com.fencewatcher.sonyanc.protocol.HeadsetMetadata
 object NowPlayingMerge {
     private const val FALLBACK_COLOR = 0xFF2E323A.toInt()
 
+    /** AVRCP placeholders are not track names. */
+    private fun clean(value: String): String =
+        value.trim().takeUnless {
+            it.equals("Not Provided", ignoreCase = true) ||
+                it.equals("Unavailable", ignoreCase = true)
+        }.orEmpty()
+
     fun merge(
         phone: NowPlaying?,
         headset: HeadsetMetadata?,
         headsetStatus: Int?,
     ): NowPlaying? {
-        val h = headset?.takeIf { it.trackSettled }
+        val h = headset?.takeIf { it.trackSettled && clean(it.track).isNotEmpty() }
         if (h == null) return phone
 
-        val matches = phone != null && phone.title.trim().equals(h.track.trim(), ignoreCase = true)
+        val trackName = clean(h.track)
+        val matches = phone != null && phone.title.trim().equals(trackName, ignoreCase = true)
         val matchedPhone = if (matches) phone else null
         return NowPlaying(
-            title = h.track,
-            artist = h.artist.ifBlank { null },
-            album = h.album.ifBlank { null },
+            title = trackName,
+            artist = clean(h.artist).ifBlank { null },
+            album = clean(h.album).ifBlank { null },
             packageName = matchedPhone?.packageName,
             appLabel = matchedPhone?.appLabel,
             artwork = matchedPhone?.artwork,

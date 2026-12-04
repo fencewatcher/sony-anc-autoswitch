@@ -263,12 +263,18 @@ source that follows a laptop/tablet when the phone is silent.
 | `A4 <type> 01 <control>` | `A3 …` | pause/play through the headset |
 | `A9 <type> …` | — | metadata notification |
 
-`<type>` is `1`–`3`; use `2` (`PLAYBACK_CONTROL_WITH_CALL_VOLUME_ADJUSTMENT_AND_FUNCTION_CHANGE`)
-on the XM6.
+`<type>` is `1`–`3`; the XM6 uses **`1`**
+(`PLAYBACK_CONTROL_WITH_CALL_VOLUME_ADJUSTMENT`). Type `2` (the function-change
+variant) is ignored by this unit; hardware capture on 2026-12-04 showed `A6 02`,
+`A2 02` and `A4 02` all going unanswered.
 
-Status reply (type 2, six bytes):
-`A3 02 <enable> <playbackStatus> <musicCallStatus> <enable>`.
-`playbackStatus`: `0` unsettled, `1` play, `2` pause, `3` stop.
+The XM6 answers a metadata query with an **`A9` notification** (`A9 01`), not
+`A7`; the reply matcher accepts both. Status changes arrive as `A5 01`.
+
+Status reply, type 1 (five bytes): `A5 01 <enable> <playbackStatus> <callStatus>`
+— captured `A5 01 00 01 00` for playing. Type 2 adds a function-change byte
+before the call status (`A3 02 01 <status> 00 01`). `playbackStatus`: `0`
+unsettled, `1` play, `2` pause, `3` stop; it is byte 3 in both layouts.
 
 Metadata reply/notification: `A7/A9 <type>` followed by **four** chunks in this
 order: track, album, artist, genre. Each chunk is `status` (one byte), `length`
@@ -307,7 +313,7 @@ On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
 | LE Audio set field order | **unverified**; query only |
 | Custom EQ subtype `00` vs `04` | `00` used by the app; both read forms answer |
 | Peripheral device-list subtype `0x02` | hardware-verified |
-| Playback names `A6/A7`, status `A2/A3`, control `A4` | decompile; XM6 capture pending |
+| Playback names `A6/A7`, status `A2/A3`, control `A4` | names/status hardware-captured; control pending |
 
 Claims that were wrong in earlier documentation, retained as warnings:
 

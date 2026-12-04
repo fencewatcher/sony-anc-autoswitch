@@ -292,7 +292,10 @@ fun playbackMetadata(p: ByteArray): HeadsetMetadata? {
 /** 1 play, 2 pause, 3 stop. */
 fun playbackStatus(p: ByteArray): Int? {
     val type = p.getOrNull(1)?.toInt()?.and(0xFF) ?: return null
-    if (type !in 1..3 || p.size < 4) return null
+    if (type !in 1..3) return null
+    // Byte 3 is playback status in both layouts: type 1 is five bytes with a
+    // trailing call status; type 2/3 carry a function-change byte before it.
+    if (p.size < 4) return null
     val status = p[3].toInt() and 0xFF
     return status.takeIf { it in 1..3 }
 }

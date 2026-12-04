@@ -39,8 +39,7 @@ class MdrLink(
     private val input = socket.inputStream
     private val output = socket.outputStream
     private data class Pending(
-        val table: MdrTable,
-        val command: Int,
+        val request: MdrRequest,
         val reply: CompletableDeferred<ByteArray>,
     )
 
@@ -68,8 +67,7 @@ class MdrLink(
         commandMutex.withLock {
             repeat(attempts) { attempt ->
                 val waiter = Pending(
-                    table = request.table,
-                    command = request.expectedReply,
+                    request = request,
                     reply = CompletableDeferred(),
                 )
                 synchronized(pendingLock) { pending = waiter }
@@ -137,8 +135,8 @@ class MdrLink(
                     synchronized(pendingLock) {
                         val waiter = pending
                         if (waiter != null &&
-                            waiter.table == frame.table &&
-                            waiter.command == frame.command
+                            waiter.request.table == frame.table &&
+                            waiter.request.accepts(frame.command)
                         ) {
                             pending = null
                             waiter.reply.complete(frame.payload)
