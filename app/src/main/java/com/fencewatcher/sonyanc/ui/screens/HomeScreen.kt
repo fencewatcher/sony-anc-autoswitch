@@ -53,12 +53,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fencewatcher.sonyanc.R
+import com.fencewatcher.sonyanc.data.BatteryChartData
+import com.fencewatcher.sonyanc.data.BatteryHistory
 import com.fencewatcher.sonyanc.data.EqPreset
 import com.fencewatcher.sonyanc.data.NowPlaying
 import com.fencewatcher.sonyanc.data.NowPlayingMerge
@@ -68,6 +71,7 @@ import com.fencewatcher.sonyanc.device.ConnectionStatus
 import com.fencewatcher.sonyanc.device.HeadphoneState
 import com.fencewatcher.sonyanc.protocol.NoiseMode
 import com.fencewatcher.sonyanc.ui.components.AppCard
+import com.fencewatcher.sonyanc.ui.components.BatterySparkline
 import com.fencewatcher.sonyanc.ui.components.ModeButton
 import com.fencewatcher.sonyanc.ui.components.SectionLabel
 import com.fencewatcher.sonyanc.ui.components.StatusDot
@@ -560,30 +564,55 @@ private fun CodecChip(codec: Int) {
 
 @Composable
 private fun BatteryCard(state: HeadphoneState, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val now = remember(state.batteryUpdatedAt) { System.currentTimeMillis() }
+    val samples = remember(state.address, state.batteryUpdatedAt) {
+        val address = state.address.orEmpty()
+        if (address.isBlank()) emptyList()
+        else BatteryHistory.historyFor(context, address, now - 24L * 60 * 60 * 1000)
+    }
+    val series = remember(samples, now) {
+        BatteryChartData.build(samples, now - 24L * 60 * 60 * 1000, now, targetPoints = 32)
+    }
+    val level = state.battery ?: samples.lastOrNull()?.p
+    val updated = state.batteryUpdatedAt ?: samples.lastOrNull()?.t
+    val localEstimate = remember(state.address, samples) {
+        state.address?.let { BatteryHistory.estimate(it) }
+    }
+    val estimate = state.batteryEstimate.takeUnless { it == "--" }
+        ?: localEstimate?.let { BatteryHistory.format(it) }
+    val reliable = state.batteryEstimateReliable ?: localEstimate?.reliable == true
     AppCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Rounded.Battery5Bar,
                 contentDescription = null,
-                tint = if ((state.battery ?: 100) <= 20) Rose else Mint,
+                tint = if ((level ?: 100) <= 20) Rose else Mint,
                 modifier = Modifier.size(28.dp),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    state.battery?.let { "$it%" } ?: "—",
+                    level?.let { "$it%" } ?: "—",
                     style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary,
                 )
                 Text(
                     when {
                         state.charging == true -> "Charging"
-                        state.batteryEstimate != "--" -> "${state.batteryEstimate} to empty"
+                        estimate != null -> "$estimate to empty · " + if (reliable) "measured" else "rough"
                         else -> "No estimate yet"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextTertiary,
                 )
+                updated?.let {
+                    Text(
+                        "Updated ${ageText(now, it)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextTertiary,
+                    )
+                }
             }
             Text(
                 "History",
@@ -591,14 +620,33 @@ private fun BatteryCard(state: HeadphoneState, onClick: () -> Unit) {
                 color = TextSecondary,
             )
         }
-        state.battery?.let { level ->
+        level?.let { percent ->
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(
-                progress = level / 100f,
+                progress = percent / 100f,
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(MaterialTheme.shapes.small),
-                color = if (level <= 20) Rose else Mint,
+                color = if (percent <= 20) Rose else Mint,
                 trackColor = SurfaceHigh,
             )
         }
+        if (series.points.size >= 2) {
+            Spacer(Modifier.height(8.dp))
+            BatterySparkline(series, modifier = Modifier.fillMaxWidth())
+            Text(
+                "Last 24 hours",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary,
+            )
+        }
+    }
+}
+
+private fun ageText(now: Long, then: Long): String {
+    val minutes = ((now - then) / 60_000L).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "${minutes}m ago"
+        minutes < 24 * 60 -> "${minutes / 60}h ${minutes % 60}m ago"
+        else -> "${minutes / (24 * 60)}d ago"
     }
 }

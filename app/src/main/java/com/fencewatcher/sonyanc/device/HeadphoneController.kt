@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -173,6 +174,7 @@ class HeadphoneController(context: Context) {
         }
         failures = 0
         powerOffRequested = false
+        BatteryHistory.ensureLoaded(appContext)
         settings.selectedAddress = address
         _state.update {
             it.copy(
@@ -181,6 +183,15 @@ class HeadphoneController(context: Context) {
                 status = ConnectionStatus.CONNECTING,
                 statusMessage = "Connecting…",
                 name = null,
+                battery = null,
+                charging = null,
+                batteryUpdatedAt = null,
+                batteryEstimate = "--",
+                batteryEstimateReliable = null,
+                batteryEstimateLowMinutes = null,
+                batteryEstimateHighMinutes = null,
+                batteryEstimateObservedMinutes = null,
+                batteryRatePerHour = null,
                 codec = null,
                 ldac = null,
                 eq = null,
@@ -212,7 +223,13 @@ class HeadphoneController(context: Context) {
                 statusMessage = "Stopped",
                 battery = null,
                 charging = null,
+                batteryUpdatedAt = null,
                 batteryEstimate = "--",
+                batteryEstimateReliable = null,
+                batteryEstimateLowMinutes = null,
+                batteryEstimateHighMinutes = null,
+                batteryEstimateObservedMinutes = null,
+                batteryRatePerHour = null,
                 noise = null,
                 wearCode = null,
                 worn = null,
@@ -371,6 +388,11 @@ class HeadphoneController(context: Context) {
                         statusMessage = "Connected",
                         name = name,
                         batteryEstimate = estimateText(),
+                        batteryEstimateReliable = estimateReliable(),
+                        batteryEstimateLowMinutes = null,
+                        batteryEstimateHighMinutes = null,
+                        batteryEstimateObservedMinutes = null,
+                        batteryRatePerHour = null,
                     )
                 }
                 appendLog("connected to $name")
@@ -508,6 +530,7 @@ class HeadphoneController(context: Context) {
         if (!queryMutex.tryLock()) return
         try {
             val requests = listOf(
+                Commands.battery(),
                 Commands.noiseGet(),
                 Commands.autoPowerGet(),
                 Commands.speakToChatGet(),
@@ -614,7 +637,11 @@ class HeadphoneController(context: Context) {
         when (event) {
             is DeviceEvent.Battery -> {
                 _state.update {
-                    it.copy(battery = event.level, charging = event.charging == 1)
+                    it.copy(
+                        battery = event.level,
+                        charging = event.charging == 1,
+                        batteryUpdatedAt = System.currentTimeMillis(),
+                    )
                 }
                 val address = _state.value.address
                 if (address != null) {
@@ -624,8 +651,9 @@ class HeadphoneController(context: Context) {
                         event.level,
                         BatteryHistory.SOURCE_MDR,
                         batteryContext(),
+                        event.charging,
                     )
-                    update { it.copy(batteryEstimate = estimateText()) }
+                    applyEstimate()
                 }
                 val low = event.level < 20
                 if (low && !batteryLowFired) {
@@ -637,7 +665,7 @@ class HeadphoneController(context: Context) {
             }
             is DeviceEvent.Noise -> {
                 _state.update { it.copy(noise = event.state) }
-                update { it.copy(batteryEstimate = estimateText()) }
+                applyEstimate()
             }
             is DeviceEvent.Equalizer -> _state.update { it.copy(eq = event.reading) }
             is DeviceEvent.AutoPower -> _state.update { it.copy(autoPower = event.mode) }
@@ -722,7 +750,7 @@ class HeadphoneController(context: Context) {
         val worn = code == 0x00
         val changed = worn != _state.value.worn
         _state.update { it.copy(wearCode = code, worn = worn) }
-        update { it.copy(batteryEstimate = estimateText()) }
+        applyEstimate()
         if (changed) {
             scope.launch {
                 runAutomation(if (worn) Trigger.HEADPHONES_ON else Trigger.HEADPHONES_OFF)
@@ -947,7 +975,7 @@ class HeadphoneController(context: Context) {
         ) ?: return
         appendLog("rule: ${trigger.id} → ${RulesStore.describe(match)}")
         for (action in match.actions) executeAction(action)
-        update { it.copy(batteryEstimate = estimateText()) }
+        applyEstimate()
     }
 
     private suspend fun executeAction(action: com.fencewatcher.sonyanc.rules.Action) {
@@ -1163,6 +1191,52 @@ class HeadphoneController(context: Context) {
         return BatteryHistory.estimate(address, batteryContext())
             ?.let { BatteryHistory.format(it) }
             ?: "--"
+    }
+
+    private fun estimateReliable(): Boolean? {
+        val address = _state.value.address ?: return null
+        return BatteryHistory.estimate(address, batteryContext())?.reliable
+    }
+
+    private fun applyEstimate() {
+        val address = _state.value.address ?: return
+        val estimate = BatteryHistory.estimate(address, batteryContext())
+        _state.update {
+            it.copy(
+                batteryEstimate = estimate?.let(BatteryHistory::format) ?: "--",
+                batteryEstimateReliable = estimate?.reliable,
+                batteryEstimateLowMinutes = estimate?.lowMinutes,
+                batteryEstimateHighMinutes = estimate?.highMinutes,
+                batteryEstimateObservedMinutes = estimate?.observedMinutes,
+                batteryRatePerHour = estimate?.perHour,
+            )
+        }
+    }
+
+    /** Refresh the MDR battery on demand, e.g. when the UI comes back to the foreground. */
+    fun refreshBattery() {
+        val current = link ?: return
+        scope.launch {
+            queryMutex.withLock {
+                current.request(Commands.battery(), attempts = 1)
+            }
+        }
+    }
+
+    /** Use the Bluetooth stack's coarse reading when MDR has none or is stale. */
+    fun onSystemBattery(address: String, level: Int) {
+        if (_state.value.address != address) return
+        val now = System.currentTimeMillis()
+        val lastMdr = _state.value.batteryUpdatedAt ?: 0L
+        if (link != null && now - lastMdr < 10 * 60 * 1000) return
+        _state.update {
+            it.copy(
+                battery = level,
+                batteryUpdatedAt = now,
+                batteryEstimate = it.batteryEstimate,
+            )
+        }
+        applyEstimate()
     }
 
     private fun appendLog(line: String) {

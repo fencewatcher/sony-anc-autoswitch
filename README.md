@@ -29,8 +29,11 @@ not be verified against real hardware.
   sampled from the cover. Track names come from the headset's playback
   controller, so it also works when a laptop or another source is playing;
   artwork/colour come from the phone media session when the title matches.
-- **Battery** — live level and a context-aware time-to-empty estimate, with a
-  14-day history screen.
+- **Battery** — live level, last-read age and a measured time-to-empty range.
+  The 14-day history is bucket-averaged with labelled axes, charging bands,
+  tap-to-inspect and per-mode drain. The estimate is recency-weighted,
+  context-matched and blended with the previous discharge while a new segment
+  is still young.
 - **Frame log** — every TX/RX frame with a timestamp and table, reachable from
   the Home menu.
 

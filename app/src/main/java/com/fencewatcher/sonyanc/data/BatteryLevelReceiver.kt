@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.fencewatcher.sonyanc.SonyAncApp
 
 /**
  * Records the battery level the *Android Bluetooth stack* reports for the
@@ -35,6 +36,7 @@ class BatteryLevelReceiver : BroadcastReceiver() {
         }
         val address = device?.address ?: return
         BatteryHistory.record(context, address, level, BatteryHistory.SOURCE_SYSTEM)
+        (context.applicationContext as? SonyAncApp)?.controller?.onSystemBattery(address, level)
     }
 
     companion object {

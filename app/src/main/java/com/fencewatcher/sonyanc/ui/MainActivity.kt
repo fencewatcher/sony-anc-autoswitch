@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         nowPlaying.refreshAccess()
+        controller.refreshBattery()
         permissionsGranted = hasPermissions()
     }
 
@@ -214,9 +215,7 @@ private fun AppRoot(
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (overlay) {
-                    "battery" -> BatteryHistoryScreen(
-                        address = state.address ?: settings.selectedAddress ?: "",
-                    )
+                    "battery" -> BatteryHistoryScreen(state = state)
                     "debug" -> DebugOverlay(controller)
                 }
             }

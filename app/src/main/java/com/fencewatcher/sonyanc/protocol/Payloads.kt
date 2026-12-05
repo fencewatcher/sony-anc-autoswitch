@@ -80,7 +80,7 @@ object Payloads {
         if (p.size < 4) return null
         val level = p[2].toInt() and 0xFF
         val charging = p[3].toInt() and 0xFF
-        if (level !in 1..100 || charging !in 0..2) return null
+        if (level !in 1..100 || charging !in 0..3) return null
         return BatteryReading(level, charging)
     }
 

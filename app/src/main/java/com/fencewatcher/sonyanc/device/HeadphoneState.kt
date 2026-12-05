@@ -22,7 +22,13 @@ data class HeadphoneState(
 
     val battery: Int? = null,
     val charging: Boolean? = null,
+    val batteryUpdatedAt: Long? = null,
     val batteryEstimate: String = "--",
+    val batteryEstimateReliable: Boolean? = null,
+    val batteryEstimateLowMinutes: Int? = null,
+    val batteryEstimateHighMinutes: Int? = null,
+    val batteryEstimateObservedMinutes: Int? = null,
+    val batteryRatePerHour: Double? = null,
     val noise: NoiseState? = null,
     val wearCode: Int? = null,
     val worn: Boolean? = null,
