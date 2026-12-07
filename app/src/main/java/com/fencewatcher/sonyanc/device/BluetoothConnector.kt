@@ -2,6 +2,7 @@ package com.fencewatcher.sonyanc.device
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
 import android.os.SystemClock
@@ -18,9 +19,31 @@ import java.util.UUID
  * like a healthy socket and then dies on the first read.
  */
 @android.annotation.SuppressLint("MissingPermission")
-class BluetoothConnector(private val adapter: BluetoothAdapter) {
+class BluetoothConnector(
+    private val adapter: BluetoothAdapter,
+    private val manager: BluetoothManager? = null,
+) {
 
     private val serviceUuid: UUID = UUID.fromString("956c7b26-d49a-4ba8-b03f-b17d393cb6e2")
+
+    /** Cheap presence probe used by the reconnect loop; opens no socket. */
+    fun isDevicePresent(device: BluetoothDevice): Boolean {
+        val acl = runCatching {
+            device.javaClass.getMethod("isConnected").invoke(device) as? Boolean
+        }.getOrNull()
+        val profile = manager?.let { isManagerConnected(it, device) }
+        if (profile != null) return acl == true || profile
+        if (acl != null) return acl
+        val method = profileMethod() ?: return true
+        return isProfileConnected(device, method)
+    }
+
+    private fun isManagerConnected(manager: BluetoothManager, device: BluetoothDevice): Boolean =
+        PROFILES.any { profile ->
+            runCatching {
+                manager.getConnectedDevices(profile).any { it.address == device.address }
+            }.getOrDefault(false)
+        }
 
     suspend fun connect(device: BluetoothDevice, profileTimeoutMs: Long = 8_000L): BluetoothSocket {
         val profileReady = awaitProfileReady(device, profileTimeoutMs)
@@ -80,27 +103,35 @@ class BluetoothConnector(private val adapter: BluetoothAdapter) {
      * reflection fails we fall back to a short settle rather than blocking.
      */
     private suspend fun awaitProfileReady(device: BluetoothDevice, timeoutMs: Long): Boolean {
-        val method = try {
+        val method = profileMethod() ?: run {
+            delay(400)
+            return true
+        }
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (isProfileConnected(device, method)) return true
+            delay(150)
+        }
+        return false
+    }
+
+    private fun profileMethod(): java.lang.reflect.Method? =
+        runCatching {
             adapter.javaClass.getMethod(
                 "getProfileConnectionState",
                 BluetoothDevice::class.java,
                 Int::class.javaPrimitiveType!!,
             )
-        } catch (_: Exception) {
-            delay(400)
-            return true
+        }.getOrNull()
+
+    private fun isProfileConnected(device: BluetoothDevice, method: java.lang.reflect.Method): Boolean =
+        PROFILES.any { profile ->
+            runCatching {
+                method.invoke(adapter, device, profile) as? Int
+            }.getOrNull() == BluetoothProfile.STATE_CONNECTED
         }
-        val profiles = intArrayOf(BluetoothProfile.HEADSET, BluetoothProfile.A2DP)
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val ready = profiles.any { profile ->
-                runCatching {
-                    method.invoke(adapter, device, profile) as? Int
-                }.getOrNull() == BluetoothProfile.STATE_CONNECTED
-            }
-            if (ready) return true
-            delay(150)
-        }
-        return false
+
+    private companion object {
+        val PROFILES = intArrayOf(BluetoothProfile.HEADSET, BluetoothProfile.A2DP)
     }
 }

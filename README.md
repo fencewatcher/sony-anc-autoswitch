@@ -9,7 +9,7 @@ The app speaks the reverse-engineered Sony **MDR v2** protocol over Bluetooth
 RFCOMM. It is XM6-only: XM5 support was scrapped after the protocol paths could
 not be verified against real hardware.
 
-![version 3.0](https://img.shields.io/badge/version-3.0-blue)
+![version 3.3](https://img.shields.io/badge/version-3.3-blue)
 
 ## What it does
 
@@ -83,8 +83,11 @@ Unit tests (protocol framing, payload codecs, rule conditions):
 4. Press **Start service**. The foreground notification is the control surface
    when the app is not open.
 
-The service reconnects on its own after a Bluetooth drop, and keeps waiting for
-the headphones when they are powered off.
+The service waits — without opening RFCOMM sockets — when the headphones are
+off or out of range, and wakes on the system's ACL-connected broadcast. It only
+runs the short retry ladder after a link that was live drops while the headset
+is still present. Bluetooth off/on is handled explicitly. The Powered off
+action latches the service into waiting until the next real connection.
 
 ## Protocol notes
 

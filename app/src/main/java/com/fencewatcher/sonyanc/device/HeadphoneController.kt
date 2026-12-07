@@ -3,6 +3,7 @@ package com.fencewatcher.sonyanc.device
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -62,6 +63,7 @@ class HeadphoneController(context: Context) {
 
     private val appContext = context.applicationContext
     private val settings = Settings(appContext)
+    private val btManager = appContext.getSystemService(BluetoothManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(
@@ -89,50 +91,97 @@ class HeadphoneController(context: Context) {
 
     private var rules: List<Rule> = RulesStore.load(appContext)
     private var failures = 0
-    private var everConnected = false
     private var connectInProgress = false
-    private var lastConnectAttemptAt = 0L
+    private var devicePresent: Boolean? = null
     private var lastAclReconnectAt = 0L
     private var powerOffRequested = false
+    private var poweredOffByUs = false
     private var batteryLowFired = false
     private var playbackSupported = false
 
     private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-    private val aclCooldownMs = 30_000L
-    private val absentRetryMs = 60_000L
-    private val maxRetries = 5
+    private val aclCooldownMs = 2_000L
+    private val absentRetryMs = 30_000L
+    private val maxRetries = 3
 
     private val aclReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+
+            if (action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                    BluetoothAdapter.STATE_OFF -> {
+                        devicePresent = false
+                        link?.close()
+                        link = null
+                        if (_state.value.running) {
+                            update {
+                                it.copy(
+                                    status = ConnectionStatus.WAITING,
+                                    statusMessage = "Waiting — Bluetooth is off",
+                                )
+                            }
+                            startSlowPoll()
+                        }
+                    }
+                    BluetoothAdapter.STATE_ON -> {
+                        if (!_state.value.running) return
+                        devicePresent = null
+                        failures = 0
+                        update {
+                            it.copy(
+                                status = ConnectionStatus.CONNECTING,
+                                statusMessage = "Bluetooth on — connecting…",
+                            )
+                        }
+                        ensureConnecting()
+                    }
+                }
+                return
+            }
+
             @Suppress("DEPRECATION")
-            val device = intent?.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+            val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                 ?: return
             val address = _state.value.address ?: return
             if (device.address != address) return
-            when (intent.action) {
+            when (action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    devicePresent = true
+                    if (poweredOffByUs) return
                     if (!_state.value.running || connectInProgress) return
                     if (link != null) return
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastAclReconnectAt < aclCooldownMs) return
                     lastAclReconnectAt = now
                     failures = 0
-                    // A burst that is sleeping between attempts should wake up
-                    // now; the headphones just announced themselves.
-                    connectionJob?.cancel()
-                    connectionJob = null
+                    // If the supervisor is already in a connect attempt or a
+                    // short backoff, let it finish. A sleeping loop is the only
+                    // case where a fresh job is needed.
+                    slowPollJob?.cancel()
+                    slowPollJob = null
                     ensureConnecting()
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    devicePresent = false
+                    poweredOffByUs = false
                     if (!_state.value.running) return
-                    if (connectInProgress) return
-                    if (link != null) return
+                    // ACL loss invalidates the RFCOMM socket even if its read
+                    // loop has not noticed yet.
+                    link?.close()
+                    link = null
                     update {
                         it.copy(
                             status = ConnectionStatus.WAITING,
                             statusMessage = "Waiting — headphones powered off",
                         )
                     }
+                    if (connectInProgress) {
+                        // The in-flight attempt will see devicePresent == false
+                        // and close whatever socket it manages to open.
+                        return
+                    }
+                    startSlowPoll()
                 }
             }
         }
@@ -146,6 +195,7 @@ class HeadphoneController(context: Context) {
                 IntentFilter().apply {
                     addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                    addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 },
                 ContextCompat.RECEIVER_EXPORTED,
             )
@@ -157,6 +207,7 @@ class HeadphoneController(context: Context) {
     fun start(address: String) {
         val current = _state.value
         if (current.running && current.address == address) {
+            devicePresent = null
             ensureConnecting()
             return
         }
@@ -174,6 +225,8 @@ class HeadphoneController(context: Context) {
         }
         failures = 0
         powerOffRequested = false
+        poweredOffByUs = false
+        devicePresent = null
         BatteryHistory.ensureLoaded(appContext)
         settings.selectedAddress = address
         _state.update {
@@ -276,6 +329,7 @@ class HeadphoneController(context: Context) {
         mediaMonitor?.stop()
         mediaMonitor = null
         stopActivityMonitor()
+        devicePresent = null
     }
 
     fun toggleAutomations(): Boolean {
@@ -299,6 +353,8 @@ class HeadphoneController(context: Context) {
         if (!_state.value.running) return
         failures = 0
         lastAclReconnectAt = 0L
+        poweredOffByUs = false
+        devicePresent = null
         link?.close()
         link = null
         connectionJob?.cancel()
@@ -319,40 +375,50 @@ class HeadphoneController(context: Context) {
 
     private suspend fun connectLoop() {
         failures = 0
-        everConnected = false
         while (scope.isActive && _state.value.running) {
+            val address = _state.value.address ?: return
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            if (adapter == null) {
+                _state.update {
+                    it.copy(status = ConnectionStatus.ERROR, statusMessage = "No Bluetooth adapter")
+                }
+                return
+            }
+            if (!adapter.isEnabled) {
+                _state.update {
+                    it.copy(status = ConnectionStatus.ERROR, statusMessage = "Bluetooth is off")
+                }
+                startSlowPoll()
+                return
+            }
+
+            val device = adapter.getRemoteDevice(address)
+            val name = bluetoothDisplayName(device)
+            if (name.contains("XM5", ignoreCase = true)) {
+                _state.update {
+                    it.copy(
+                        status = ConnectionStatus.ERROR,
+                        statusMessage = "WH-1000XM5 is not supported — this app is XM6 only",
+                    )
+                }
+                return
+            }
+            val conn = connector ?: BluetoothConnector(adapter, btManager).also { connector = it }
+
+            val present = devicePresent == true ||
+                runCatching { conn.isDevicePresent(device) }.getOrDefault(false)
+            devicePresent = present
+            if (!present) {
+                // Do not page a headset that is off. ACL_CONNECTED will wake
+                // this loop when it comes back; the slow poll is only a
+                // watchdog for missed broadcasts.
+                enterWaiting("Waiting — headphones off")
+                return
+            }
+
             connectInProgress = true
             try {
-                val address = _state.value.address ?: return
-                val adapter = BluetoothAdapter.getDefaultAdapter()
-                if (adapter == null) {
-                    _state.update {
-                        it.copy(status = ConnectionStatus.ERROR, statusMessage = "No Bluetooth adapter")
-                    }
-                    return
-                }
-                if (!adapter.isEnabled) {
-                    _state.update {
-                        it.copy(status = ConnectionStatus.ERROR, statusMessage = "Bluetooth is off")
-                    }
-                    startSlowPoll()
-                    return
-                }
-                val device = adapter.getRemoteDevice(address)
-                val name = bluetoothDisplayName(device)
-                if (name.contains("XM5", ignoreCase = true)) {
-                    _state.update {
-                        it.copy(
-                            status = ConnectionStatus.ERROR,
-                            statusMessage = "WH-1000XM5 is not supported — this app is XM6 only",
-                        )
-                    }
-                    return
-                }
-                connector = BluetoothConnector(adapter)
-
                 update { it.copy(status = ConnectionStatus.CONNECTING, statusMessage = "Connecting…") }
-                lastConnectAttemptAt = SystemClock.elapsedRealtime()
                 try {
                     if (adapter.isDiscovering) {
                         adapter.cancelDiscovery()
@@ -362,8 +428,10 @@ class HeadphoneController(context: Context) {
                 }
 
                 val socket = connectOrThrow(device, if (failures == 0) 8_000L else 4_000L)
-                if (!_state.value.running) {
+                if (!_state.value.running || devicePresent == false) {
                     runCatching { socket.close() }
+                    if (!_state.value.running) return
+                    enterWaiting("Waiting — headphones off")
                     return
                 }
 
@@ -378,7 +446,6 @@ class HeadphoneController(context: Context) {
                 newLink.start()
 
                 failures = 0
-                everConnected = true
                 connectInProgress = false
                 slowPollJob?.cancel()
                 slowPollJob = null
@@ -409,13 +476,26 @@ class HeadphoneController(context: Context) {
                 }
 
                 delay(150)
-                handshake(newLink)
-                queryAll()
-                startPolling()
-                startTrackPolling()
-                runAutomation(Trigger.DEVICE_CONNECTED)
+                // Keep the supervisor free while the first loud queryAll runs.
+                // Otherwise a disconnect during those 25 stop-and-wait
+                // requests would not be noticed until the whole burst ended.
+                val initJob = scope.launch {
+                    try {
+                        handshake(newLink)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                    }
+                    if (link === newLink && _state.value.running) queryAll()
+                    if (link === newLink && _state.value.running) {
+                        startPolling()
+                        startTrackPolling()
+                        runAutomation(Trigger.DEVICE_CONNECTED)
+                    }
+                }
 
                 newLink.awaitClosed()
+                initJob.cancel()
 
                 framesJob?.cancel()
                 framesJob = null
@@ -430,6 +510,8 @@ class HeadphoneController(context: Context) {
 
                 if (powerOffRequested) {
                     powerOffRequested = false
+                    poweredOffByUs = true
+                    devicePresent = false
                     update {
                         it.copy(
                             status = ConnectionStatus.WAITING,
@@ -441,22 +523,25 @@ class HeadphoneController(context: Context) {
                 }
 
                 runAutomation(Trigger.DEVICE_DISCONNECTED)
-                failures += 1
-                if (failures >= maxRetries) {
-                    update {
-                        it.copy(
-                            status = ConnectionStatus.WAITING,
-                            statusMessage = "Waiting for headphones",
-                        )
-                    }
-                    startSlowPoll()
+
+                val stillPresent = runCatching { conn.isDevicePresent(device) }.getOrDefault(false)
+                devicePresent = stillPresent
+                if (!stillPresent) {
+                    failures = 0
+                    enterWaiting("Waiting — headphones off")
                     return
                 }
-                val wait = if (everConnected && failures <= 3) 800L else retryDelay(failures)
+
+                failures += 1
+                if (failures >= maxRetries) {
+                    enterWaiting("Waiting — can't reach headphones")
+                    return
+                }
+                val wait = if (failures == 1) 600L else retryDelay(failures)
                 update {
                     it.copy(
                         status = ConnectionStatus.CONNECTING,
-                        statusMessage = "Reconnecting in ${wait / 1000}s (attempt ${failures + 1} of $maxRetries)",
+                        statusMessage = "Reconnecting in ${wait / 1000}s…",
                     )
                 }
                 delay(wait)
@@ -465,28 +550,26 @@ class HeadphoneController(context: Context) {
             } catch (e: Exception) {
                 connectInProgress = false
                 if (!_state.value.running) return
-                failures += 1
-                if (failures >= maxRetries) {
-                    update {
-                        it.copy(
-                            status = ConnectionStatus.WAITING,
-                            statusMessage = "Waiting for headphones",
-                        )
-                    }
-                    startSlowPoll()
+
+                val presentNow = runCatching { conn.isDevicePresent(device) }.getOrDefault(false)
+                devicePresent = presentNow
+                if (!presentNow) {
+                    failures = 0
+                    enterWaiting("Waiting — headphones off")
                     return
                 }
-                val wait = when {
-                    everConnected && failures <= 3 -> 800L
-                    failures == 1 -> 500L
-                    else -> retryDelay(failures)
+
+                failures += 1
+                if (failures >= maxRetries) {
+                    enterWaiting("Waiting — can't reach headphones")
+                    return
                 }
+                val wait = if (failures == 1) 500L else retryDelay(failures)
                 val reason = (e.message ?: e.javaClass.simpleName).take(60)
                 update {
                     it.copy(
                         status = ConnectionStatus.CONNECTING,
-                        statusMessage =
-                            "Reconnecting in ${wait / 1000}s (attempt ${failures + 1} of $maxRetries) — $reason",
+                        statusMessage = "Reconnecting in ${wait / 1000}s — $reason",
                     )
                 }
                 delay(wait)
@@ -496,8 +579,18 @@ class HeadphoneController(context: Context) {
         }
     }
 
+    private fun enterWaiting(message: String) {
+        update {
+            it.copy(
+                status = ConnectionStatus.WAITING,
+                statusMessage = message,
+            )
+        }
+        startSlowPoll()
+    }
+
     private suspend fun connectOrThrow(device: BluetoothDevice, profileTimeoutMs: Long) =
-        (connector ?: BluetoothConnector(BluetoothAdapter.getDefaultAdapter()!!))
+        (connector ?: BluetoothConnector(BluetoothAdapter.getDefaultAdapter()!!, btManager))
             .connect(device, profileTimeoutMs)
 
     private fun retryDelay(failures: Int): Long {
@@ -512,10 +605,24 @@ class HeadphoneController(context: Context) {
                 delay(absentRetryMs)
                 if (!scope.isActive || !_state.value.running || link != null) break
                 if (connectionJob?.isActive == true) continue
+                if (powerOffRequested || poweredOffByUs) continue
+                // This probe opens no socket. If the headphones are still off,
+                // there is nothing to page; ACL_CONNECTED will wake us first.
+                if (!deviceIsPresentNow()) continue
                 failures = 0
                 ensureConnecting()
             }
         }
+    }
+
+    private fun deviceIsPresentNow(): Boolean {
+        if (devicePresent == false) return false
+        val address = _state.value.address ?: return false
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return false
+        if (!adapter.isEnabled) return false
+        val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return false
+        val conn = connector ?: BluetoothConnector(adapter, btManager).also { connector = it }
+        return runCatching { conn.isDevicePresent(device) }.getOrDefault(false)
     }
 
     private suspend fun handshake(newLink: MdrLink) {
@@ -940,7 +1047,15 @@ class HeadphoneController(context: Context) {
 
     fun powerOff() {
         powerOffRequested = true
-        scope.launch { link?.request(Commands.powerOff(), attempts = 1) }
+        poweredOffByUs = true
+        devicePresent = false
+        scope.launch {
+            link?.request(Commands.powerOff(), attempts = 1)
+            // The headset closes the channel itself; this is the local safety
+            // net so the supervisor cannot keep a half-dead link.
+            delay(250)
+            link?.close()
+        }
     }
 
     fun sendRaw(hex: String, table: MdrTable): Boolean {
