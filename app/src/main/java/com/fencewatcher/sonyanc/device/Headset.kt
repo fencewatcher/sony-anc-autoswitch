@@ -20,7 +20,6 @@ import com.fencewatcher.sonyanc.data.SourceFilter
 import com.fencewatcher.sonyanc.data.Prefs
 import com.fencewatcher.sonyanc.protocol.PanelOption
 import com.fencewatcher.sonyanc.protocol.PanelSwitch
-import com.fencewatcher.sonyanc.protocol.LinkPriority
 import com.fencewatcher.sonyanc.protocol.Xm6
 import com.fencewatcher.sonyanc.protocol.Cmd
 import com.fencewatcher.sonyanc.protocol.Decode
@@ -93,8 +92,6 @@ interface HeadsetApi {
     fun setBgm(on: Boolean)
     fun setUpmix(on: Boolean)
     fun setPanel(option: PanelOption, on: Boolean)
-    fun setPriority(mode: LinkPriority)
-    fun setSoundQuality(on: Boolean)
     fun setAutoPower(value: Int)
     fun setVoiceGuidance(value: Int)
     fun setQuickAccess(slot: Int, value: Int)
@@ -389,12 +386,6 @@ class Headset(
     }
 
     private suspend fun probeOptions(l: MdrLink, functions: Set<Int>) {
-        if (Xm6.DUAL_AUDIO in functions) {
-            val modes = l.request(Cmd.priorityCapability(), 1)?.let(Xm6::priorities).orEmpty()
-            if (link !== l) return
-            _state.update { it.copy(priorities = modes) }
-            l.request(Cmd.priorityGet(), 1)
-        }
         val identified = functions.filter { it in Xm6.slots }.mapNotNull { slot ->
             val bytes = l.request(Cmd.panelCapability(slot), 1) ?: return@mapNotNull null
             Xm6.option(bytes, slot)?.let { it to PanelSwitch(slot) }
@@ -594,34 +585,6 @@ class Headset(
         l.setAndVerify(Cmd.panelSet(slot, on), Cmd.panelGet(slot))
     }
 
-    private val priorityLock = Mutex()
-
-    override fun setPriority(mode: LinkPriority) = withLink { l ->
-        if (!priorityLock.tryLock()) return@withLink
-        try {
-            val h = _state.value
-            if (!h.canSetPriority(mode)) return@withLink
-            _state.update { it.copy(priorityBusy = true) }
-            val status = l.request(Cmd.leAudioGet(), 1)?.let(Xm6::event)
-            if (status !is DeviceEvent.LinkAvailability || !status.enabled) return@withLink
-            val current = l.request(Cmd.priorityGet(), 1)?.let(Xm6::event)
-            if (current != DeviceEvent.Priority(h.priority ?: return@withLink)) return@withLink
-            // A transport change can close RFCOMM. Never replay it after reconnect.
-            l.request(Cmd.prioritySet(mode), 1)
-            if (l.isOpen) l.request(Cmd.priorityGet(), 1)
-            if (l.isOpen) l.request(Cmd.codecGet(), 1)
-        } finally {
-            if (link === l) _state.update { it.copy(priorityBusy = false) }
-            priorityLock.unlock()
-        }
-    }
-
-    override fun setSoundQuality(on: Boolean) {
-        if (_state.value.priority == null) {
-            flag(DeviceEvent.SoundQualityPriority(on), Cmd.connectionModeSet(on), Cmd.connectionModeGet())
-        }
-    }
-
     private fun flag(optimistic: DeviceEvent, set: Request, get: Request) {
         _state.update { it.reduce(optimistic) }
         withLink { it.setAndVerify(set, get) }
@@ -792,7 +755,6 @@ class Headset(
         if (_state.value.automationsPaused) return
         scope.launch {
             delay(300)
-            link?.request(Cmd.codecGet(), 1)
             runAutomation(if (playing) Trigger.PLAYBACK_START else Trigger.PLAYBACK_STOP)
         }
     }
@@ -877,14 +839,14 @@ class Headset(
         val FULL_REFRESH: List<() -> Request> = listOf(
             Cmd::noiseGet, Cmd::battery, Cmd::eqGet, Cmd::autoPowerGet, Cmd::speakToChatGet,
             Cmd::pauseOnRemovalGet, Cmd::speakToChatConfigGet, Cmd::dseeGet, Cmd::bgmGet, Cmd::upmixGet,
-            Cmd::connectionModeGet, Cmd::codecGet, Cmd::upscalingGet, Cmd::wearGet, Cmd::leAudioGet,
+            Cmd::upscalingGet, Cmd::wearGet,
             Cmd::quickAccessEnabledGet, Cmd::quickAccessGet, Cmd::peripheralCapability, Cmd::deviceList,
             Cmd::musicHandoverGet, Cmd::sourceSwitchGet, Cmd::pairingModeGet, Cmd::voiceGet,
             Cmd::trackGet, Cmd::playbackGet,
         )
 
         val SLOW_REFRESH: List<() -> Request> = listOf(
-            Cmd::battery, Cmd::codecGet, Cmd::leAudioGet, Cmd::quickAccessEnabledGet,
+            Cmd::battery, Cmd::quickAccessEnabledGet,
             Cmd::quickAccessGet, Cmd::upscalingGet, Cmd::trackGet,
         )
     }

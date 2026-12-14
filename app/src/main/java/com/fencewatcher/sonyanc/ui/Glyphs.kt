@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class Glyph { Home, Sound, Devices, Routines, Battery, Bolt, Play, Pause, Previous, Next, Back, Chevron, More, Plus, Close, Check, Power, Headphones, Waves, Off, Refresh, Trash, Laptop, Phone, Codec }
+enum class Glyph { Home, Sound, Devices, Routines, Battery, Bolt, Play, Pause, Previous, Next, Back, Chevron, More, Plus, Close, Check, Power, Headphones, Waves, Off, Refresh, Trash, Laptop, Phone }
 
 /**
  * Line icons drawn on a 24-unit grid. They are drawn rather than loaded so
@@ -110,9 +110,6 @@ private fun DrawScope.draw(g: Glyph, c: Color, u: Float) {
         Glyph.Laptop -> {
             drawRoundRect(c, o(5f, 5.5f), Size(14f * u, 9.5f * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u), style = line)
             drawLine(c, o(2.8f, 18.5f), o(21.2f, 18.5f), sw, StrokeCap.Round)
-        }
-        Glyph.Codec -> for ((x, h) in listOf(4f to 5f, 8f to 11f, 12f to 17f, 16f to 9f, 20f to 6f)) {
-            drawLine(c, o(x, 12f - h / 2f), o(x, 12f + h / 2f), sw, StrokeCap.Round)
         }
         Glyph.Phone -> {
             drawRoundRect(c, o(7f, 3f), Size(10f * u, 18f * u), androidx.compose.ui.geometry.CornerRadius(2.4f * u), style = line)

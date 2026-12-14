@@ -1,7 +1,6 @@
 package com.fencewatcher.sonyanc.protocol
 
 import com.fencewatcher.sonyanc.device.HeadsetState
-import com.fencewatcher.sonyanc.device.Link
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -44,32 +43,6 @@ class Xm6Test {
         assertEquals(DeviceEvent.PanelStatus(0xD3, true), Xm6.event(bytes(0xD5, 0xD3, 0)))
         assertEquals(DeviceEvent.PanelValue(0xD3, true), Xm6.event(bytes(0xD9, 0xD3, 0, 0)))
         assertFalse(Cmd.panelGet(0xD3).matches(Frame(Table.T1, 0, bytes(0xD7, 0xD2, 0, 0))))
-    }
-
-    @Test fun onlyListedPrioritiesCanBeSelected() {
-        val p = bytes(0xE1, 5, 3, 0, 1, 2, 1, 9)
-        val modes = Xm6.priorities(p)
-        assertEquals(LinkPriority.entries.toSet(), modes)
-        for (i in p.indices) assertTrue(Xm6.priorities(p.copyOf(i)).isEmpty())
-        assertTrue(Xm6.priorities(bytes(0xE1, 5, 2, 0, 3, 0)).isEmpty())
-        assertTrue(Xm6.priorities(bytes(0xE1, 5, 2, 0, 0, 0)).isEmpty())
-        val le = LinkPriority.LOW_LATENCY
-        val h = HeadsetState(link = Link.CONNECTED, priorities = modes, priority = LinkPriority.QUALITY,
-            linkAvailability = DeviceEvent.LinkAvailability(true, false))
-        assertTrue(h.canSetPriority(le))
-        assertFalse(h.canSetPriority(LinkPriority.QUALITY))
-        assertFalse(h.copy(priorityBusy = true).canSetPriority(le))
-        assertFalse(h.copy(linkAvailability = DeviceEvent.LinkAvailability(false, true)).canSetPriority(le))
-        assertFalse(h.copy(priorities = modes - le).canSetPriority(le))
-        assertFalse(h.withoutLinkReadouts().canSetPriority(le))
-    }
-
-    @Test fun preferenceStatusAndSwitchingStreamAreDistinct() {
-        assertArrayEquals(bytes(0xE8, 5, 2, 0), Cmd.prioritySet(LinkPriority.LOW_LATENCY).payload)
-        assertEquals(DeviceEvent.LinkAvailability(true, false), Xm6.event(bytes(0xE3, 5, 0, 1)))
-        assertEquals(DeviceEvent.Priority(LinkPriority.LOW_LATENCY), Xm6.event(bytes(0xE7, 5, 2)))
-        assertEquals(DeviceEvent.Priority(LinkPriority.STABLE), Xm6.event(bytes(0xE9, 5, 1, 2)))
-        assertFalse(Cmd.prioritySet(LinkPriority.STABLE).matches(Frame(Table.T1, 0, bytes(0xE9, 2, 1))))
     }
 
     @Test fun rejectUnexpectedTablesLengthsAndEnums() {

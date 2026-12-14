@@ -38,7 +38,7 @@ import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.protocol.PanelOption
 import com.fencewatcher.sonyanc.protocol.Cmd
-import com.fencewatcher.sonyanc.protocol.Codecs
+import com.fencewatcher.sonyanc.protocol.Upscaling
 import com.fencewatcher.sonyanc.protocol.EqPresets
 import kotlin.math.roundToInt
 
@@ -187,7 +187,7 @@ private fun AudioCard(h: HeadsetState, api: HeadsetApi) {
         Spacer(Modifier.height(4.dp))
         ToggleRow(
             "DSEE Extreme", h.dsee, api::setDsee,
-            subtitle = h.upscalingEffect?.let { "Upscaling · ${Codecs.upscalingName(it)}" } ?: "Restores detail in compressed audio",
+            subtitle = h.upscalingEffect?.let { "Upscaling · ${Upscaling.upscalingName(it)}" } ?: "Restores detail in compressed audio",
             enabled = on,
         )
         Divider()

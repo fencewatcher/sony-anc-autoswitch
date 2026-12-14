@@ -21,7 +21,7 @@ class Request(
     fun matches(frame: Frame): Boolean {
         if (table != frame.table || !accepts(frame.command)) return false
         return when (command) {
-            0xF2, 0xF6, 0xF8, 0xFA, 0xFC, 0xE0, 0xE2, 0xE6, 0xE8, 0xA4,
+            0xF2, 0xF6, 0xF8, 0xFA, 0xFC, 0xE6, 0xE8, 0xA4,
             0xD0, 0xD2, 0xD6, 0xD8 ->
                 payload.size > 1 && frame.payload.getOrNull(1) == payload[1]
             else -> true
@@ -54,7 +54,6 @@ object Cmd {
     private const val SYS_GET_EXT = 0xFA
     private const val SYS_SET_EXT = 0xFC
     private const val COMMON_GET_STATUS = 0x12
-    private const val AUDIO_GET_STATUS = 0xE2
     private const val AUDIO_GET_PARAM = 0xE6
     private const val AUDIO_SET_PARAM = 0xE8
     private const val PERI_GET_CAPABILITY = 0x30
@@ -77,12 +76,9 @@ object Cmd {
     const val TYPE_HEAD_GESTURE_SWITCH = 0x0F
     const val TYPE_HEAD_GESTURE = 0x10
     const val TYPE_WEAR = 0x00
-    const val TYPE_CODEC = 0x02
     const val TYPE_UPSCALING_STATUS = 0x03
     const val TYPE_DSEE = 0x01
-    const val TYPE_CONNECTION_MODE = 0x02
     const val TYPE_UPMIX = 0x04
-    const val TYPE_LE_AUDIO = 0x05
     const val TYPE_BGM = 0x09
     const val TYPE_SOURCE_SWITCH = 0x01
     const val TYPE_DEVICES_COD = 0x02
@@ -136,11 +132,6 @@ object Cmd {
         require(slot in Xm6.slots)
         return r(0xD8, slot, 0, inv(on))
     }
-
-    fun priorityCapability() = r(0xE0, TYPE_LE_AUDIO)
-    fun priorityGet() = r(AUDIO_GET_PARAM, TYPE_LE_AUDIO)
-    // connectionmode.h.j passes true to gn0.c1, which encodes ENABLE after PriorMode.
-    fun prioritySet(mode: LinkPriority) = r(AUDIO_SET_PARAM, TYPE_LE_AUDIO, mode.code, 0)
 
     // ---- Power ----
     fun battery() = r(POWER_GET_STATUS, TYPE_BATTERY)
@@ -210,12 +201,7 @@ object Cmd {
     }
     fun upmixGet() = r(AUDIO_GET_PARAM, TYPE_UPMIX)
     fun upmixSet(on: Boolean) = r(AUDIO_SET_PARAM, TYPE_UPMIX, inv(on))
-    fun connectionModeGet() = r(AUDIO_GET_PARAM, TYPE_CONNECTION_MODE)
-    fun connectionModeSet(soundQuality: Boolean) =
-        r(AUDIO_SET_PARAM, TYPE_CONNECTION_MODE, if (soundQuality) 0x00 else 0x01)
-    fun codecGet() = r(COMMON_GET_STATUS, TYPE_CODEC)
     fun upscalingGet() = r(COMMON_GET_STATUS, TYPE_UPSCALING_STATUS)
-    fun leAudioGet() = r(AUDIO_GET_STATUS, TYPE_LE_AUDIO)
 
     // ---- Playback controller (relays the active AVRCP source) ----
     fun trackGet() = r(0xA6, PLAYBACK_TYPE, alt = 0xA9)

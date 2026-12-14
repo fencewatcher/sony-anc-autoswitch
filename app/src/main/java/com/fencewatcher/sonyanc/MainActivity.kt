@@ -52,7 +52,6 @@ import com.fencewatcher.sonyanc.service.HeadsetService
 import com.fencewatcher.sonyanc.ui.AmbientBackground
 import com.fencewatcher.sonyanc.ui.AppTheme
 import com.fencewatcher.sonyanc.ui.BatteryScreen
-import com.fencewatcher.sonyanc.ui.CodecScreen
 import com.fencewatcher.sonyanc.ui.DebugScreen
 import com.fencewatcher.sonyanc.ui.DevicesScreen
 import com.fencewatcher.sonyanc.ui.HomeActions
@@ -109,15 +108,6 @@ class MainActivity : ComponentActivity() {
                 .filter { d -> d.name?.let { it.contains("WH-1000XM", true) && !it.contains("XM5", true) } == true }
                 .map { PairedDevice(it.name, it.address) }
         }.getOrDefault(emptyList())
-    }
-
-    private fun openDeveloperOptions() {
-        val intents = listOf(
-            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-            Intent(Settings.ACTION_DEVICE_INFO_SETTINGS), // where "Build number" unlocks it
-            Intent(Settings.ACTION_SETTINGS),
-        )
-        for (i in intents) if (runCatching { startActivity(i) }.isSuccess) return
     }
 
     private fun startService(address: String) {
@@ -185,7 +175,6 @@ class MainActivity : ComponentActivity() {
                     when (t) {
                         Tab.Home -> HomeScreen(h, track, phone.access, sources, app.headset, app.history, actions, pad)
                         Tab.Sound -> SoundScreen(h, app.headset, pad)
-                        Tab.Codec -> CodecScreen(h, app.headset, pad, openDeveloperOptions = ::openDeveloperOptions)
                         Tab.Devices -> DevicesScreen(h, app.headset, paired, { startService(it) }, { stopService() }, pad)
                         Tab.Routines -> RoutinesScreen(
                             rules, h, app.headset, { rules = it; RulesStore.save(this@MainActivity, it); app.headset.reloadRules() },

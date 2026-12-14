@@ -390,7 +390,7 @@ mode**; before, they forced Ambient.
 for the headset closing the channel (§13), and everything tagged
 hardware-unverified above.
 
-## 15. Codec readout (not part of the MDR protocol)
+## 15. Former Codec tab (removed in 4.3.2)
 
 - The headset reports only the codec id (`12 02` → `13 02 <codec>`). Gadgetbridge's
   table has no LC3 entry, so an LE Audio codec id may not decode on other
@@ -410,6 +410,8 @@ hardware-unverified above.
   captured dump from a phone with a live link.**
 
 ## 16. Optional controls in 4.3.0
+
+The dual-priority commands below are historical. The app stopped querying and writing these settings in 4.3.2.
 
 All new transactions below use T1. The identifiers come from Sound Connect
 13.3.1 and are pending real headset verification. See the [class references,

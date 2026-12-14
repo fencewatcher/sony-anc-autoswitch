@@ -18,13 +18,9 @@ sealed interface DeviceEvent {
     data class Dsee(val on: Boolean) : DeviceEvent
     data class Bgm(val on: Boolean, val room: Int? = null) : DeviceEvent
     data class Upmix(val on: Boolean) : DeviceEvent
-    data class SoundQualityPriority(val on: Boolean) : DeviceEvent
-    data class LinkAvailability(val enabled: Boolean, val secondary: Boolean) : DeviceEvent
-    data class Priority(val mode: LinkPriority) : DeviceEvent
     data class PanelStatus(val slot: Int, val available: Boolean) : DeviceEvent
     data class PanelValue(val slot: Int, val on: Boolean) : DeviceEvent
 
-    data class Codec(val id: Int) : DeviceEvent
     data class Upscaling(val effect: Int, val status: Int) : DeviceEvent
     data class VoiceGuidance(val level: Int) : DeviceEvent
     data class Wear(val code: Int) : DeviceEvent

@@ -64,7 +64,6 @@ import com.fencewatcher.sonyanc.data.SourceFilter
 import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.device.Link
-import com.fencewatcher.sonyanc.protocol.Codecs
 import com.fencewatcher.sonyanc.protocol.NoiseMode
 import com.fencewatcher.sonyanc.protocol.NoiseState
 
@@ -136,10 +135,9 @@ private fun Header(h: HeadsetState, actions: HomeActions, api: HeadsetApi) {
                 }
                 StatusDot(color, pulse)
                 Spacer(Modifier.width(8.dp))
-                val codec = h.codec?.let { " · ${Codecs.name(it)}" }.orEmpty()
                 Txt(
                     when (h.link) {
-                        Link.CONNECTED -> "Connected$codec"
+                        Link.CONNECTED -> "Connected"
                         else -> h.message ?: "Service stopped"
                     },
                     Type.caption, Ink.Text2, maxLines = 1,

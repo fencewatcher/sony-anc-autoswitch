@@ -11,8 +11,7 @@ asked for conversation parameters but offered no editor. Background music
 always wrote a fixed room byte. The gesture-related notification was used
 only as a reason to check wear.
 
-The additions below come from static analysis. **No new command has been
-verified with a physical XM6.** The app retains the existing noise writes,
+The additions below come from static analysis. **The first LE Audio capture shows an unchanged preference. Successful switching remains unverified.** The app retains the existing noise writes,
 playback filters, wear query, default rules and polling cadence. It probes
 advertised settings and gesture status after connection routines and on manual refresh. Other new
 traffic is driven by user edits or skips. There are no new permissions.
@@ -80,7 +79,12 @@ The app queries the title and availability again before writing. Some
 Sony UI strings mention reconnecting or changes to assigned controls.
 The exact side effects on the XM6 need testing.
 
-### Classic and LE Audio
+### Classic and LE Audio (historical)
+
+The following notes describe 4.3.0 and the 4.3.1 diagnostic build.
+Both immediate and delayed readbacks on the test XM6 showed Sound quality
+and LDAC after a switch request. Version 4.3.2 removes the Codec section,
+its phone probes and all automatic connection-priority requests.
 
 Function E7 advertises `CONNECTION_MODE_CLASSIC_AUDIO_LE_AUDIO`. The app
 parses the supported priorities via `gn0.z` and reads the selected one via
@@ -99,6 +103,23 @@ current mode and target, enabled status and fresh matching readback. The
 app asks before entering or leaving low latency and sends one SET. It has
 no BLE replacement for the Classic RFCOMM control path. An LE-only
 connection may leave it unable to switch back.
+
+### 4.3.0 headset capture and 4.3.1 diagnostic build
+
+The user’s XM6 answered `E2 05` with `E3 05 00 00` and `E6 05` with
+`E7 05 00`. The app sent `E8 05 02 00`. The reply 49 ms later was
+`E9 05 00 00` (Quality, no stream switch). A query returned `E7 05 00`
+88 ms after the SET. `13 02 10` confirmed LDAC. Subsequent wear and
+playback replies show that the control channel was still open. The
+capture does not identify why the change failed or rule out later changes.
+
+The diagnostic build checks Android LE Audio support where available,
+waits 1.5 seconds before a final preference check when changing transports,
+and reports mismatches in Codec and the log. It never retries the SET.
+The wait is a heuristic. Sony's connectionmode.h$d handles pairing guidance
+and h$e handles stream changes. The screenshot does not establish that
+re-pairing alone will help. Avoid forgetting a working Classic pairing
+until low latency is actually selected.
 
 ## Read-only firmware inspection
 
@@ -133,7 +154,7 @@ the payload. Nothing was flashed, executed or modified.
    controller uses the headset. Use a test phone or profile with a compatible
    signing key. A debug APK cannot replace a differently signed install.
    Preserve existing routines and history before changing installations.
-2. Install the signed APK from the [release](https://github.com/fencewatcher/sony-anc-autoswitch/releases/tag/v4.3.0).
+2. Install the signed 4.3.2 APK.
    Open it normally, allow Bluetooth, connect the XM6 and start the service.
    For a prior demo session, force-stop the app first and relaunch without
    demo extras. Check **Home → menu → frame log**. No raw sends are needed.
@@ -159,15 +180,7 @@ the payload. Nothing was flashed, executed or modified.
    change. Check sidetone on a nonessential call if offered. Expect
    `D9 slot 00 value` or `D7` with the same slot. Missing controls are
    useful evidence too. Record the support list and D1/D3/D7 replies.
-9. Test LE Audio last, on a compatible phone, outside a call. Read
-   [Sony’s XM6 pairing and recovery instructions](https://helpguide.sony.net/mdr/2984/v1/en/contents/TP1001872731.html)
-   first. Check for `E1 05` listing 02 and a valid `E7 05`. Select LE
-   Audio and cancel first. No SET should appear. Confirm only if prepared
-   for a disconnect and possible re-pairing. Check for one `E8 05 02 00`,
-   inspect the Android route and check LC3 separately. If RFCOMM remains,
-   choose Quality or Stable to return. Otherwise restore Classic in Sound
-   Connect and Android Bluetooth settings, following Sony's pairing guide.
-10. Reconnect and verify settings, then stop the service before comparing
+9. Reconnect and verify settings, then stop the service before comparing
    with Sound Connect. Restore the original values. If reporting a mismatch,
    include firmware version, source, requested change and relevant payloads.
    Remove addresses, device names, track names and unrelated frames.

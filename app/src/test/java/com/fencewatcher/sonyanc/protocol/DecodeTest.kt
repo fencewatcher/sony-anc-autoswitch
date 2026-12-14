@@ -109,12 +109,10 @@ class DecodeTest {
         assertEquals(DeviceEvent.Dsee(true), decode(Table.T1, "e7 01 01"))
         assertEquals(DeviceEvent.Bgm(true, 4), decode(Table.T1, "e9 09 00 04"))
         assertEquals(DeviceEvent.Upmix(false), decode(Table.T1, "e7 04 01"))
-        assertEquals(DeviceEvent.SoundQualityPriority(true), decode(Table.T1, "e7 02 00"))
     }
 
     @Test
-    fun `codec and upscaling are told apart by the type byte`() {
-        assertEquals(DeviceEvent.Codec(0x10), decode(Table.T1, "13 02 10"))
+    fun `upscaling is decoded by type`() {
         assertEquals(DeviceEvent.Upscaling(2, 2), decode(Table.T1, "13 03 02 02"))
     }
 

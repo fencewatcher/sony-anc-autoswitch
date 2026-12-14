@@ -8,15 +8,8 @@ enum class PanelOption(val title: String) {
 
 data class PanelSwitch(val slot: Int, val available: Boolean? = null, val on: Boolean? = null)
 
-enum class LinkPriority(val code: Int, val label: String) {
-    QUALITY(0, "Sound quality"),
-    STABLE(1, "Stable link"),
-    LOW_LATENCY(2, "LE Audio"),
-}
-
 /** T1 only. Decoders also used directly on the response to a specific discovery GET. */
 object Xm6 {
-    const val DUAL_AUDIO = 0xE7
     val slots = 0xD1..0xD4
     private fun ByteArray.u(i: Int) = this[i].toInt() and 255
 
@@ -35,19 +28,6 @@ object Xm6 {
         return PanelOption.entries.firstOrNull { it.title == title }
     }
 
-    // gn0.z: priority list followed by a separate list of LDAC exclusions.
-    fun priorities(p: ByteArray): Set<LinkPriority> {
-        if (p.size < 6 || p.u(0) != 0xE1 || p.u(1) != 5) return emptySet()
-        val end = 3 + p.u(2)
-        if (end !in 5..6 || end >= p.size || end + 1 + p.u(end) != p.size) return emptySet()
-        val modes = mutableSetOf<LinkPriority>()
-        for (i in 3 until end) {
-            val mode = LinkPriority.entries.find { it.code == p.u(i) } ?: return emptySet()
-            if (!modes.add(mode)) return emptySet()
-        }
-        return modes
-    }
-
     fun event(p: ByteArray): DeviceEvent? {
         if (p.size < 3) return null
         val slot = p.u(1)
@@ -57,16 +37,6 @@ object Xm6 {
                 DeviceEvent.PanelStatus(slot, value == 0) else null
             0xD7, 0xD9 -> if (slot in slots && p.size == 4 && value == 0 && p.u(3) <= 1)
                 DeviceEvent.PanelValue(slot, p.u(3) == 0) else null
-            0xE3, 0xE5 -> if (slot == 5 && p.size == 4 && value <= 1 && p.u(3) <= 1)
-                DeviceEvent.LinkAvailability(value == 0, p.u(3) == 0) else null
-            0xE7, 0xE9 -> {
-                if (slot != 5) return null
-                val mode = LinkPriority.entries.find { it.code == value } ?: return null
-                // SwitchingStream is a notification field, not the SET flag.
-                if (p.u(0) == 0xE7 && p.size == 3) DeviceEvent.Priority(mode)
-                else if (p.u(0) == 0xE9 && p.size == 4 && p.u(3) <= 2) DeviceEvent.Priority(mode)
-                else null
-            }
             else -> null
         }
     }

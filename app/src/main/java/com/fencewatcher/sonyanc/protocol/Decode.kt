@@ -25,13 +25,9 @@ object Decode {
                 if (f.table == Table.T1 && p.u(1) == Cmd.TYPE_SPEAK_TO_CHAT && p.size == 4 &&
                     p.u(2) in 0..2 && p.u(3) in 0..3
                 ) DeviceEvent.SpeakToChatConfig(p.u(2), p.u(3)) else null
-            0xD3, 0xD5, 0xD7, 0xD9, 0xE3, 0xE5 ->
+            0xD3, 0xD5, 0xD7, 0xD9 ->
                 if (f.table == Table.T1) Xm6.event(p) else null
-            0xE7, 0xE9 -> when {
-                f.table != Table.T1 -> null
-                p.u(1) == Cmd.TYPE_LE_AUDIO -> Xm6.event(p)
-                else -> audioParam(p)
-            }
+            0xE7, 0xE9 -> if (f.table == Table.T1) audioParam(p) else null
             0x13, 0x15 -> common(p)
             0xF3 ->
                 if (f.table == Table.T2) wear(p)
@@ -133,16 +129,10 @@ object Decode {
             val room = if (p.size == 4) p.u(3) else null
             DeviceEvent.Bgm(on, room)
         }
-        Cmd.TYPE_CONNECTION_MODE -> when (p.getOrNull(2)?.toInt()) {
-            0 -> DeviceEvent.SoundQualityPriority(true)
-            1 -> DeviceEvent.SoundQualityPriority(false)
-            else -> null
-        }
         else -> null
     }
 
     private fun common(p: ByteArray): DeviceEvent? = when {
-        p.u(1) == Cmd.TYPE_CODEC && p.size >= 3 -> DeviceEvent.Codec(p.u(2))
         p.u(1) == Cmd.TYPE_UPSCALING_STATUS && p.size >= 4 -> DeviceEvent.Upscaling(p.u(2), p.u(3))
         else -> null
     }

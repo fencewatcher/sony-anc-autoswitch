@@ -3,9 +3,7 @@ package com.fencewatcher.sonyanc.device
 import com.fencewatcher.sonyanc.data.BatteryEstimator
 import com.fencewatcher.sonyanc.protocol.PanelOption
 import com.fencewatcher.sonyanc.protocol.PanelSwitch
-import com.fencewatcher.sonyanc.protocol.LinkPriority
 import com.fencewatcher.sonyanc.protocol.Battery
-import com.fencewatcher.sonyanc.protocol.Codecs
 import com.fencewatcher.sonyanc.protocol.DeviceEvent
 import com.fencewatcher.sonyanc.protocol.EqReading
 import com.fencewatcher.sonyanc.protocol.NAME_NOTHING
@@ -34,7 +32,6 @@ data class HeadsetState(
 
     val noise: NoiseState? = null,
     val worn: Boolean? = null,
-    val codec: Int? = null,
     val eq: EqReading? = null,
     val eqBusy: Boolean = false,
 
@@ -55,15 +52,10 @@ data class HeadsetState(
     val dsee: Boolean? = null,
     val bgm: Boolean? = null,
     val upmix: Boolean? = null,
-    val soundQuality: Boolean? = null,
     val voiceGuidance: Int? = null,
     val upscalingEffect: Int? = null,
     val upscalingStatus: Int? = null,
     val panels: Map<PanelOption, PanelSwitch> = emptyMap(),
-    val priorities: Set<LinkPriority> = emptySet(),
-    val priority: LinkPriority? = null,
-    val linkAvailability: DeviceEvent.LinkAvailability? = null,
-    val priorityBusy: Boolean = false,
     val quickAccess: QuickAccess = QuickAccess(null, null),
 
     val sources: List<Source> = emptyList(),
@@ -72,18 +64,13 @@ data class HeadsetState(
     val pairing: Boolean? = null,
     val multiStatus: String? = null,
 ) {
-    fun canSetPriority(mode: LinkPriority) =
-        isConnected && !priorityBusy && linkAvailability?.enabled == true &&
-            priority in priorities && mode in priorities && priority != mode
-
     val isConnected: Boolean get() = link == Link.CONNECTED
     val isCharging: Boolean get() = battery?.isCharging == true
-    val isLdac: Boolean get() = codec == Codecs.LDAC
 
     /** State that belongs to a live link and is meaningless once it drops. */
     fun withoutLinkReadouts() = copy(
-        codec = null, worn = null, noise = null, eq = null, soundQuality = null,
-        panels = emptyMap(), priorities = emptySet(), priority = null, linkAvailability = null, priorityBusy = false,
+        worn = null, noise = null, eq = null,
+        panels = emptyMap(),
         upscalingEffect = null, upscalingStatus = null, track = null, playbackStatus = null,
         gestureAvailable = null, headGestures = null, bgmRoom = null, bgm = null,
         speakSensitivity = null, speakTimeout = null, speakToChat = null,
@@ -111,16 +98,12 @@ data class HeadsetState(
         is DeviceEvent.Dsee -> copy(dsee = e.on)
         is DeviceEvent.Bgm -> copy(bgm = e.on, bgmRoom = e.room)
         is DeviceEvent.Upmix -> copy(upmix = e.on)
-        is DeviceEvent.SoundQualityPriority -> copy(soundQuality = e.on)
-        is DeviceEvent.LinkAvailability -> copy(linkAvailability = e)
-        is DeviceEvent.Priority -> copy(priority = e.mode)
         is DeviceEvent.PanelStatus -> copy(panels = panels.mapValues { (_, v) ->
             if (v.slot == e.slot) v.copy(available = e.available) else v
         })
         is DeviceEvent.PanelValue -> copy(panels = panels.mapValues { (_, v) ->
             if (v.slot == e.slot) v.copy(on = e.on) else v
         })
-        is DeviceEvent.Codec -> copy(codec = e.id)
         is DeviceEvent.Upscaling -> copy(upscalingEffect = e.effect, upscalingStatus = e.status)
         is DeviceEvent.VoiceGuidance -> copy(voiceGuidance = e.level)
         is DeviceEvent.Wear -> copy(worn = e.code == 0x00)

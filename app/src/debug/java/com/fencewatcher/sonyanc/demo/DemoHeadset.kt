@@ -9,7 +9,6 @@ import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.device.Link
 import com.fencewatcher.sonyanc.protocol.PanelOption
 import com.fencewatcher.sonyanc.protocol.PanelSwitch
-import com.fencewatcher.sonyanc.protocol.LinkPriority
 import com.fencewatcher.sonyanc.protocol.Battery
 import com.fencewatcher.sonyanc.protocol.EqReading
 import com.fencewatcher.sonyanc.protocol.NoiseMode
@@ -60,18 +59,16 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
         battery = Battery(72, 0), batteryAt = System.currentTimeMillis(),
         estimate = BatteryEstimator.Result(minutes = 1710, reliable = true, perHour = 3.9, observedMinutes = 4200, lowMinutes = 1500, highMinutes = 1950),
         noise = NoiseState(NoiseMode.NC, ambientLevel = 12),
-        worn = true, codec = 0x10, upscalingEffect = 3, upscalingStatus = 1,
+        worn = true, upscalingEffect = 3, upscalingStatus = 1,
         eq = EqReading(0xA0, intArrayOf(2, 1, 0, -1, -1, 0, 1, 2, 3, 2)),
         playing = true,
         gestureAvailable = true, headGestures = true, speakSensitivity = 0, speakTimeout = 1, bgmRoom = 1,
         autoPower = 0x10, speakToChat = true, pauseOnRemoval = true, dsee = true, bgm = false, upmix = false,
-        soundQuality = true, voiceGuidance = 0,
+        voiceGuidance = 0,
         panels = mapOf(
             PanelOption.TOUCH to PanelSwitch(0xD2, true, true),
             PanelOption.SIDETONE to PanelSwitch(0xD3, true, false),
         ),
-        priorities = LinkPriority.entries.toSet(), priority = LinkPriority.QUALITY,
-        linkAvailability = com.fencewatcher.sonyanc.protocol.DeviceEvent.LinkAvailability(true, true),
         quickAccess = QuickAccess(true, intArrayOf(0x01, 0x0C)),
         sources = listOf(
             Source("AA:BB:CC:00:00:01", "Pixel", 1, 0x020C, true),
@@ -83,7 +80,6 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
 
     fun setDemoPlaying(playing: Boolean) = upd { copy(playing = playing) }
 
-    fun setDemoCodec(id: Int) = _state.update { it.copy(codec = id) }
 
     fun setDemoLink(name: String?) = _state.update {
         when (name) {
@@ -131,8 +127,6 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
     override fun setPanel(option: PanelOption, on: Boolean) = upd {
         copy(panels = panels.mapValues { (key, panel) -> if (key == option) panel.copy(on = on) else panel })
     }
-    override fun setPriority(mode: LinkPriority) = upd { copy(priority = mode) }
-    override fun setSoundQuality(on: Boolean) = upd { copy(soundQuality = on) }
     override fun setAutoPower(value: Int) = upd { copy(autoPower = value) }
     override fun setVoiceGuidance(value: Int) = upd { copy(voiceGuidance = value) }
     override fun setQuickAccess(slot: Int, value: Int) = upd {
