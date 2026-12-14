@@ -71,6 +71,8 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
         peripheral = true, playbackFixed = false, pairing = false,
     )
 
+    fun setDemoCodec(id: Int) = _state.update { it.copy(codec = id) }
+
     fun setDemoLink(name: String?) = _state.update {
         when (name) {
             "waiting" -> it.withoutLinkReadouts().copy(link = Link.WAITING, message = "Waiting for the headphones")

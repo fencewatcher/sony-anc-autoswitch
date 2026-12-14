@@ -168,13 +168,6 @@ private fun AudioCard(h: HeadsetState, api: HeadsetApi) {
         ToggleRow("Background music", h.bgm, api::setBgm, "Room-style playback for focus", on)
         Divider()
         ToggleRow("Upmix for cinema", h.upmix, api::setUpmix, "Virtual surround for films", on)
-        Divider()
-        Spacer(Modifier.height(14.dp))
-        Txt("Connection priority", Type.bodyMedium)
-        Spacer(Modifier.height(10.dp))
-        Segmented(listOf(true, false), h.soundQuality, api::setSoundQuality, enabled = on && h.soundQuality != null, height = 42.dp) { v, sel ->
-            SegLabel(if (v) "Sound quality" else "Stable link", sel)
-        }
     }
 }
 

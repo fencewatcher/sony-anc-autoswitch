@@ -103,3 +103,31 @@ object Codecs {
         else -> "DSEE"
     }
 }
+
+/**
+ * What a codec can do on paper. These are nominal limits, not measurements:
+ * the UI labels them "typical" and only trusts a figure from the phone or the
+ * headset when one is available.
+ */
+class CodecSpec(
+    val name: String,
+    /** Highest bitrate in kbps, or null when it varies with configuration. */
+    val maxKbps: Int?,
+    val bitrate: String,
+    val bitDepth: String,
+    val sampleRates: String,
+    val blurb: String,
+)
+
+object CodecSpecs {
+    val all = listOf(
+        CodecSpec("SBC", 328, "up to ≈328 kbps", "16-bit", "44.1 / 48 kHz", "The baseline every Bluetooth audio device supports."),
+        CodecSpec("AAC", 256, "up to ≈256 kbps", "16-bit", "44.1 / 48 kHz", "Efficient lossy codec; solid on most phones."),
+        CodecSpec("LDAC", 990, "330 / 660 / 990 kbps", "up to 24-bit", "44.1 – 96 kHz", "Sony's high-resolution codec; bitrate follows link quality."),
+        CodecSpec("aptX", 352, "≈352 kbps", "16-bit", "44.1 / 48 kHz", "Qualcomm codec with low latency."),
+        CodecSpec("aptX HD", 576, "≈576 kbps", "24-bit", "48 kHz", "aptX with 24-bit depth."),
+        CodecSpec("LC3", null, "varies", "16 – 24-bit", "up to 48 kHz", "LE Audio codec: efficient at low bitrates, lower latency."),
+    )
+
+    fun byName(name: String?): CodecSpec? = name?.let { n -> all.firstOrNull { it.name.equals(n, ignoreCase = true) } }
+}

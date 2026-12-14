@@ -9,7 +9,7 @@ whatever is playing.
 The app speaks the reverse-engineered Sony **MDR v2** protocol over Bluetooth
 RFCOMM. It is XM6-only; an XM5 is refused by name.
 
-![version 4.1](https://img.shields.io/badge/version-4.1-blue)
+![version 4.2](https://img.shields.io/badge/version-4.2-blue)
 
 ## What it does
 
@@ -29,6 +29,19 @@ RFCOMM. It is XM6-only; an XM5 is refused by name.
   falls back to counting all audio rather than leaving the headset stuck.
 - **Noise control** — NC / Ambient / Off, ambient level 1–20, voice
   passthrough, noise adaptive with Standard / High / Low sensitivity.
+- **Codec** — what the Bluetooth link is using right now: the codec, sample
+  rate, bit depth, bitrate (LDAC mode) and channel mode, each marked as read
+  from the phone or typical for that codec; the headset's link priority (sound
+  quality / stable link); transport (A2DP or LE Audio); upscaling; and the
+  codecs the link can use. Android doesn't let a normal app read the A2DP
+  codec config or choose the codec, so:
+  - the phone-side figures need a one-time ADB grant
+    (`adb shell pm grant com.fencewatcher.sonyanc android.permission.DUMP`),
+    after which the app reads `dumpsys bluetooth_manager` while the Codec tab
+    is open — no polling;
+  - choosing the codec is a shortcut to Developer options, where the system
+    offers it. Without the grant the tab still shows the headset-reported codec
+    and typical figures, labelled as such.
 - **Equalizer** — presets plus a draggable curve for Custom, User 1 and User 2 (the only editable profiles the XM6 has).
   What you see is read back from the headset.
 - **Audio** — DSEE (with the variant name the headset reports), BGM, cinema
@@ -118,7 +131,7 @@ and command-line tools if present:
 ```bash
 ./build-local.sh assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./build-local.sh assembleRelease        # unsigned, R8-shrunk
-./build-local.sh testDebugUnitTest      # 59 unit tests
+./build-local.sh testDebugUnitTest      # 65 unit tests
 ```
 
 ### Trying the UI without headphones
@@ -128,7 +141,8 @@ A debug build can swap in a fake headset and generated covers:
 ```bash
 adb shell am start -S -n com.fencewatcher.sonyanc/.MainActivity \
   --ez demo true --ei track 1 --ei tab 1
-# track: 0-2 canned covers, -1 nothing playing; tab: 0 Home 1 Sound 2 Devices 3 Routines
+# track: 0-2 canned covers, -1 nothing playing; tab: 0 Home 1 Sound 2 Codec 3 Devices 4 Routines
+# --ei codec 1|2|16 (SBC/AAC/LDAC)   --ez dump true|false (phone readout on / permission missing)
 # --es overlay battery|log      --es link waiting|stopped|error
 ```
 
@@ -147,7 +161,7 @@ it into waiting until the next real connection.
 
 ## Verification status
 
-- **Unit tests (59):** framing, every payload decoder against the captured
+- **Unit tests (65):** framing, every payload decoder against the captured
   frames from earlier hardware sessions, the link against a fake headset
   (alternating sequence, same-sequence retransmit, ACK handling, ACK-less
   fallback, table mismatch, close), rules, battery estimator, cover colours.

@@ -24,6 +24,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +52,7 @@ import com.fencewatcher.sonyanc.service.HeadsetService
 import com.fencewatcher.sonyanc.ui.AmbientBackground
 import com.fencewatcher.sonyanc.ui.AppTheme
 import com.fencewatcher.sonyanc.ui.BatteryScreen
+import com.fencewatcher.sonyanc.ui.CodecScreen
 import com.fencewatcher.sonyanc.ui.DebugScreen
 import com.fencewatcher.sonyanc.ui.DevicesScreen
 import com.fencewatcher.sonyanc.ui.HomeActions
@@ -104,6 +109,15 @@ class MainActivity : ComponentActivity() {
                 .filter { d -> d.name?.let { it.contains("WH-1000XM", true) && !it.contains("XM5", true) } == true }
                 .map { PairedDevice(it.name, it.address) }
         }.getOrDefault(emptyList())
+    }
+
+    private fun openDeveloperOptions() {
+        val intents = listOf(
+            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            Intent(Settings.ACTION_DEVICE_INFO_SETTINGS), // where "Build number" unlocks it
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (i in intents) if (runCatching { startActivity(i) }.isSuccess) return
     }
 
     private fun startService(address: String) {
@@ -170,6 +184,7 @@ class MainActivity : ComponentActivity() {
                     when (t) {
                         Tab.Home -> HomeScreen(h, track, phone.access, sources, app.headset, app.history, actions, pad)
                         Tab.Sound -> SoundScreen(h, app.headset, pad)
+                        Tab.Codec -> CodecScreen(h, app.headset, pad, openDeveloperOptions = ::openDeveloperOptions)
                         Tab.Devices -> DevicesScreen(h, app.headset, paired, { startService(it) }, { stopService() }, pad)
                         Tab.Routines -> RoutinesScreen(
                             rules, h, app.headset, { rules = it; RulesStore.save(this@MainActivity, it); app.headset.reloadRules() },
@@ -182,6 +197,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                // Keeps scrolled content from running under the clock and status icons.
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 14.dp)
+                        .background(Brush.verticalGradient(listOf(Ink.Bg.copy(alpha = 0.78f), Color.Transparent))),
+                )
                 NavBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
 
                 AnimatedVisibility(

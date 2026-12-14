@@ -384,3 +384,22 @@ mode**; before, they forced Ambient.
 **Open, still.** The capability bitmap, LE Audio write order, the exact trigger
 for the headset closing the channel (§13), and everything tagged
 hardware-unverified above.
+
+## 15. Codec readout (not part of the MDR protocol)
+
+- The headset reports only the codec id (`12 02` → `13 02 <codec>`). Gadgetbridge's
+  table has no LC3 entry, so an LE Audio codec id may not decode on other
+  implementations; this app names `0x30` LC3 from its own captures. No sample
+  rate, bit depth or bitrate field was found in any source read.
+- No Sony command to *set* the Bluetooth codec was found. Choosing the codec
+  on Android is a system-only call (`BluetoothA2dp.setCodecConfigPreference`).
+- The phone's negotiated A2DP config is printed by `dumpsys bluetooth_manager`
+  in the per-device block `=== A2dpStateMachine for <addr> (Active) ===` as
+  `mCodecConfig: {codecName:…,mSampleRate:0x8(96000),mBitsPerSample:0x2(24),
+  mChannelMode:0x2(STEREO),mCodecSpecific1:…}`. Masks: sample rate 0x1 44.1,
+  0x2 48, 0x4 88.2, 0x8 96, 0x10 176.4, 0x20 192 kHz; bits 0x1 16, 0x2 24,
+  0x4 32; channels 0x1 mono, 0x2 stereo. For LDAC, `mCodecSpecific1` is the
+  quality mode (1000 = 990 kbps, 1001 = 660, 1002 = 330, 1003 = adaptive; the
+  native header uses 0–3). Source: AOSP `BluetoothCodecConfig` /
+  `A2dpStateMachine`. **Parser tested against that format only, not against a
+  captured dump from a phone with a live link.**

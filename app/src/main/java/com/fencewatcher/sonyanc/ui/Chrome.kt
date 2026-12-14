@@ -71,6 +71,7 @@ fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable () -> 
 enum class Tab(val label: String, val glyph: Glyph) {
     Home("Home", Glyph.Home),
     Sound("Sound", Glyph.Sound),
+    Codec("Codec", Glyph.Codec),
     Devices("Devices", Glyph.Devices),
     Routines("Routines", Glyph.Routines),
 }

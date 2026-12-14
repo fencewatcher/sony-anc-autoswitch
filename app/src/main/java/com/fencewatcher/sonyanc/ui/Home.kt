@@ -197,7 +197,7 @@ private fun StartCard(onStart: () -> Unit) {
 
 // ---- Now playing ----
 
-private val HeroShape = RoundedCornerShape(32.dp)
+internal val HeroShape = RoundedCornerShape(32.dp)
 
 @Composable
 private fun NowPlayingCard(
