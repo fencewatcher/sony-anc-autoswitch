@@ -34,7 +34,8 @@ class NowPlayingMonitor(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
-    private val component = ComponentName(context, MediaNotificationListener::class.java)
+    private val component = MediaNotificationListener.component(context)
+    private val prefs = Prefs(context)
     private val labels = HashMap<String, String>()
     private val colorCache = object : LinkedHashMap<String, ArtColors>(16, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, ArtColors>) = size > 12
@@ -137,6 +138,7 @@ class NowPlayingMonitor(private val context: Context) {
         val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         val album = md.getString(MediaMetadata.METADATA_KEY_ALBUM)
         val pkg = c.packageName
+        pkg?.let(prefs::noteSeen)
         val art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
 
@@ -175,7 +177,5 @@ class NowPlayingMonitor(private val context: Context) {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrNull()?.also { labels[pkg] = it }
 
-    fun hasAccess(): Boolean =
-        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-            .isNotificationListenerAccessGranted(component)
+    fun hasAccess(): Boolean = MediaNotificationListener.hasAccess(context)
 }

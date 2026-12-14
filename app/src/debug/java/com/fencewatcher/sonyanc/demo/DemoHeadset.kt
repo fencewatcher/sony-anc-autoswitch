@@ -130,5 +130,6 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
     override fun toggleHeadsetPlayback() = upd { copy(playing = !playing) }
     override fun setAutomationsPaused(paused: Boolean) = upd { copy(automationsPaused = paused) }
     override fun reloadRules() = Unit
+    override fun reloadSourceFilter() = Unit
     override fun sendRaw(hex: String, table: Table): Boolean { frameLog.record('>', table.name, ByteArray(0), "raw $hex"); return true }
 }

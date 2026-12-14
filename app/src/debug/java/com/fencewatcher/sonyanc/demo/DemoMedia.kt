@@ -14,12 +14,12 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Three generated covers with very different palettes, to check the colour following. */
 class DemoMedia {
-    private class Spec(val title: String, val artist: String, val album: String, val c1: Int, val c2: Int, val dot: Int)
+    private class Spec(val title: String, val artist: String, val album: String, val c1: Int, val c2: Int, val dot: Int, val pkg: String, val app: String)
 
     private val specs = listOf(
-        Spec("Golden Hour Static", "Marlow Vale", "Low Sun", 0xFFE8553D.toInt(), 0xFFF2A541.toInt(), 0xFF2B1B3D.toInt()),
-        Spec("Undertow", "Nine Lanterns", "Salt & Glass", 0xFF0F4C5C.toInt(), 0xFF36B5C9.toInt(), 0xFFE36414.toInt()),
-        Spec("Velvet Hours", "Ida Korsgaard", "After the Rain", 0xFF3A1C71.toInt(), 0xFFD76D77.toInt(), 0xFFFFAF7B.toInt()),
+        Spec("Golden Hour Static", "Marlow Vale", "Low Sun", 0xFFE8553D.toInt(), 0xFFF2A541.toInt(), 0xFF2B1B3D.toInt(), "com.spotify.music", "Spotify"),
+        Spec("Undertow", "Nine Lanterns", "Salt & Glass", 0xFF0F4C5C.toInt(), 0xFF36B5C9.toInt(), 0xFFE36414.toInt(), "com.google.android.youtube", "YouTube"),
+        Spec("Velvet Hours", "Ida Korsgaard", "After the Rain", 0xFF3A1C71.toInt(), 0xFFD76D77.toInt(), 0xFFFFAF7B.toInt(), "com.spotify.music", "Spotify"),
     )
 
     private val _state = MutableStateFlow(NowPlayingState(access = true, track = build(0)))
@@ -42,7 +42,7 @@ class DemoMedia {
         p.color = (s.dot and 0x00FFFFFF) or (0x66 shl 24)
         c.drawCircle(120f, 300f, 120f, p)
         return NowPlaying(
-            title = s.title, artist = s.artist, album = s.album, packageName = null, appLabel = "Spotify",
+            title = s.title, artist = s.artist, album = s.album, packageName = s.pkg, appLabel = s.app,
             artwork = bmp, colors = ArtColors.from(bmp) ?: ArtColors.Idle, isPlaying = true,
         )
     }

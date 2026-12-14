@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import com.fencewatcher.sonyanc.data.BatteryHistory
 import com.fencewatcher.sonyanc.data.NowPlaying
+import com.fencewatcher.sonyanc.data.SourceFilter
 import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.device.Link
@@ -80,6 +81,7 @@ fun HomeScreen(
     h: HeadsetState,
     track: NowPlaying?,
     mediaAccess: Boolean,
+    sources: SourceFilter,
     api: HeadsetApi,
     history: BatteryHistory,
     actions: HomeActions,
@@ -96,6 +98,7 @@ fun HomeScreen(
             NowPlayingCard(
                 track = track,
                 mediaAccess = mediaAccess,
+                ignored = mediaAccess && sources.active && track?.packageName?.let { !sources.allows(it) } == true,
                 onToggle = { if (track?.viaHeadset == true) api.toggleHeadsetPlayback() else actions.togglePhonePlayback() },
                 onOpenPlayer = { actions.openPlayer(track?.packageName) },
                 onRequestAccess = actions.requestMediaAccess,
@@ -200,6 +203,7 @@ private val HeroShape = RoundedCornerShape(32.dp)
 private fun NowPlayingCard(
     track: NowPlaying?,
     mediaAccess: Boolean,
+    ignored: Boolean,
     onToggle: () -> Unit,
     onOpenPlayer: () -> Unit,
     onRequestAccess: () -> Unit,
@@ -232,7 +236,7 @@ private fun NowPlayingCard(
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Column(Modifier.then(if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier)) {
-                            Txt((if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: ""), Type.label, Color.White.copy(0.55f), maxLines = 1)
+                            Txt((if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else ""), Type.label, Color.White.copy(0.55f), maxLines = 1)
                         }
                         Txt(t.title, Type.title, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
                         t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }

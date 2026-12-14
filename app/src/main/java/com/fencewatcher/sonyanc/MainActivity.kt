@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.nowPlaying.start()
+        // Notification access may have been granted or revoked while we were away.
+        app.headset.reloadSourceFilter()
     }
 
     override fun onStop() {
@@ -126,6 +128,7 @@ class MainActivity : ComponentActivity() {
             var overlay by rememberSaveable { mutableStateOf<String?>(intent.getStringExtra("overlay")) }
             var paired by remember { mutableStateOf(pairedDevices()) }
             var rules by remember { mutableStateOf(RulesStore.load(this)) }
+            var sources by remember { mutableStateOf(app.prefs.sourceFilter) }
 
             val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 paired = pairedDevices()
@@ -165,10 +168,18 @@ class MainActivity : ComponentActivity() {
               Box(Modifier.fillMaxSize()) {
                 Crossfade(tab, animationSpec = tween(220), label = "tab") { t ->
                     when (t) {
-                        Tab.Home -> HomeScreen(h, track, phone.access, app.headset, app.history, actions, pad)
+                        Tab.Home -> HomeScreen(h, track, phone.access, sources, app.headset, app.history, actions, pad)
                         Tab.Sound -> SoundScreen(h, app.headset, pad)
                         Tab.Devices -> DevicesScreen(h, app.headset, paired, { startService(it) }, { stopService() }, pad)
-                        Tab.Routines -> RoutinesScreen(rules, h, app.headset, { rules = it; RulesStore.save(this@MainActivity, it); app.headset.reloadRules() }, pad)
+                        Tab.Routines -> RoutinesScreen(
+                            rules, h, app.headset, { rules = it; RulesStore.save(this@MainActivity, it); app.headset.reloadRules() },
+                            sources = sources,
+                            onSources = { sources = it; app.prefs.sourceFilter = it; app.headset.reloadSourceFilter() },
+                            seenApps = app.prefs.seenApps,
+                            mediaAccess = phone.access,
+                            onRequestAccess = actions.requestMediaAccess,
+                            contentPadding = pad,
+                        )
                     }
                 }
                 NavBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))

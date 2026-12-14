@@ -20,6 +20,23 @@ class Prefs(context: Context) {
         get() = p.getBoolean("automations_paused", false)
         set(v) = p.edit().putBoolean("automations_paused", v).apply()
 
+    var sourceFilter: SourceFilter
+        get() = SourceFilter(
+            SourceMode.from(p.getString("source_mode", null)),
+            p.getStringSet("source_packages", emptySet()).orEmpty().toSet(),
+        )
+        set(v) = p.edit().putString("source_mode", v.mode.id).putStringSet("source_packages", v.packages).apply()
+
+    /** Packages that have had a media session while the app was looking, newest first. Feeds the app picker. */
+    val seenApps: List<String>
+        get() = p.getString("seen_apps", "").orEmpty().split('\n').filter { it.isNotBlank() }
+
+    fun noteSeen(pkg: String) {
+        val list = seenApps
+        if (list.firstOrNull() == pkg) return
+        p.edit().putString("seen_apps", (listOf(pkg) + list.filter { it != pkg }).take(30).joinToString("\n")).apply()
+    }
+
     /** The last-known noise preferences for [address], as an NC state to build on. */
     fun noise(address: String?, mode: NoiseMode = NoiseMode.NC): NoiseState {
         val a = address.orEmpty()

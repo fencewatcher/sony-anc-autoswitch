@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
+import com.fencewatcher.sonyanc.data.SourceFilter
 import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.protocol.Cmd
@@ -50,40 +51,59 @@ import java.util.UUID
 /** Triggers worth offering. DEVICE_DISCONNECTED stays loadable but can't act: the link is already gone. */
 private val OfferedTriggers = Trigger.entries.filter { it != Trigger.DEVICE_DISCONNECTED }
 
+private sealed interface Page {
+    data object List : Page
+    data object Apps : Page
+    data class Edit(val rule: Rule, val isNew: Boolean) : Page
+}
+
 @Composable
 fun RoutinesScreen(
     rules: List<Rule>,
     h: HeadsetState,
     api: HeadsetApi,
     onRules: (List<Rule>) -> Unit,
+    sources: SourceFilter,
+    onSources: (SourceFilter) -> Unit,
+    seenApps: List<String>,
+    mediaAccess: Boolean,
+    onRequestAccess: () -> Unit,
     contentPadding: PaddingValues,
 ) {
-    var editing by remember { mutableStateOf<Rule?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf<Page>(Page.List) }
     AnimatedContent(
-        editing,
+        page,
         transitionSpec = {
-            if (targetState != null) (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 6 } + fadeOut())
+            if (targetState != Page.List) (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 6 } + fadeOut())
             else (slideInHorizontally { -it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
         },
+        contentKey = { if (it is Page.Edit) "edit" else it },
         label = "routines",
-    ) { rule ->
-        if (rule == null) {
-            RuleList(rules, h, api, onRules, contentPadding, onEdit = { editing = it; creating = false }, onNew = {
-                creating = true
-                editing = Rule(UUID.randomUUID().toString(), Trigger.PLAYBACK_START)
-            })
-        } else {
-            BackHandler { editing = null }
-            RuleEditor(
-                rule, creating, contentPadding,
-                onSave = { saved ->
-                    onRules(if (rules.any { it.id == saved.id }) rules.map { if (it.id == saved.id) saved else it } else rules + saved)
-                    editing = null
-                },
-                onDelete = { onRules(rules.filterNot { it.id == rule.id }); editing = null },
-                onClose = { editing = null },
+    ) { p ->
+        when (p) {
+            Page.List -> RuleList(
+                rules, h, api, onRules, contentPadding,
+                onEdit = { page = Page.Edit(it, false) },
+                onNew = { page = Page.Edit(Rule(UUID.randomUUID().toString(), Trigger.PLAYBACK_START), true) },
+                sources = sources, onSources = onSources, mediaAccess = mediaAccess, onRequestAccess = onRequestAccess,
+                onPick = { page = Page.Apps },
             )
+            Page.Apps -> {
+                BackHandler { page = Page.List }
+                AppPickerPage(sources, seenApps, onSources, { page = Page.List }, contentPadding)
+            }
+            is Page.Edit -> {
+                BackHandler { page = Page.List }
+                RuleEditor(
+                    p.rule, p.isNew, contentPadding,
+                    onSave = { saved ->
+                        onRules(if (rules.any { it.id == saved.id }) rules.map { if (it.id == saved.id) saved else it } else rules + saved)
+                        page = Page.List
+                    },
+                    onDelete = { onRules(rules.filterNot { it.id == p.rule.id }); page = Page.List },
+                    onClose = { page = Page.List },
+                )
+            }
         }
     }
 }
@@ -92,6 +112,7 @@ fun RoutinesScreen(
 private fun RuleList(
     rules: List<Rule>, h: HeadsetState, api: HeadsetApi, onRules: (List<Rule>) -> Unit,
     contentPadding: PaddingValues, onEdit: (Rule) -> Unit, onNew: () -> Unit,
+    sources: SourceFilter, onSources: (SourceFilter) -> Unit, mediaAccess: Boolean, onRequestAccess: () -> Unit, onPick: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -108,6 +129,7 @@ private fun RuleList(
                 )
             }
         }
+        item { PlaybackSourceCard(sources, onSources, mediaAccess, onRequestAccess, onPick) }
         if (rules.isEmpty()) item { Txt("No routines yet. Tap + to add one.", Type.caption, Ink.Text3, Modifier.padding(6.dp)) }
         itemsIndexed(rules, key = { _, r -> r.id }) { _, rule ->
             Panel(onClick = { onEdit(rule) }, padding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {

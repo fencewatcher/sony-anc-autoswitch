@@ -74,7 +74,6 @@ object EqPresets {
     )
     val editable = listOf(
         Preset(0xA0, "Custom"), Preset(0xA1, "User 1"), Preset(0xA2, "User 2"),
-        Preset(0xA3, "User 3"), Preset(0xA4, "User 4"), Preset(0xA5, "User 5"),
     )
 
     fun isEditable(id: Int) = id >= 0xA0

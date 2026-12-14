@@ -137,7 +137,8 @@ Set preset: `58 00 <presetId> 00` — verified in a capture
 (`58 00 33 00` → `59 04 33 0a …`). The app then re-queries `56 00`.
 
 Set custom bands: `58 00 <profileId> <count> <bands…>`. Profile ids:
-`0xA0` Custom, `0xA1` User 1, `0xA2` User 2, `0xA3`–`0xA5` User 3–5.
+`0xA0` Custom, `0xA1` User 1, `0xA2` User 2. The XM6 has no further user
+profiles; older models' `0xA3`–`0xA5` do not exist here.
 
 > Historical note: an earlier version of this file claimed the XM6 **only**
 > answered subtype `0x04` and that `56 00` was ignored. A live capture shows

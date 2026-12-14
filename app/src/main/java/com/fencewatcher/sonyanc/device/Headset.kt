@@ -16,6 +16,7 @@ import com.fencewatcher.sonyanc.data.ActivityDetector
 import com.fencewatcher.sonyanc.data.BatteryHistory
 import com.fencewatcher.sonyanc.data.BatterySample
 import com.fencewatcher.sonyanc.data.PlaybackWatcher
+import com.fencewatcher.sonyanc.data.SourceFilter
 import com.fencewatcher.sonyanc.data.Prefs
 import com.fencewatcher.sonyanc.protocol.Cmd
 import com.fencewatcher.sonyanc.protocol.Decode
@@ -99,6 +100,8 @@ interface HeadsetApi {
     fun toggleHeadsetPlayback()
     fun setAutomationsPaused(paused: Boolean)
     fun reloadRules()
+    /** The playback-source filter in [Prefs] changed, or notification access did. */
+    fun reloadSourceFilter()
     fun sendRaw(hex: String, table: Table): Boolean
 }
 
@@ -140,6 +143,7 @@ class Headset(
 
     private var rules: List<Rule> = RulesStore.load(app)
     private var watcher: PlaybackWatcher? = null
+    @Volatile private var sourceFilter: SourceFilter = prefs.sourceFilter
     private var activity: ActivityDetector? = null
 
     private val refreshLock = Mutex()
@@ -216,7 +220,9 @@ class Headset(
             running = true, link = Link.CONNECTING, message = "Connecting…",
             address = address, automationsPaused = prefs.automationsPaused,
         )
-        watcher = PlaybackWatcher(app, scope, ::onPhonePlayback).also { it.start() }
+        watcher = PlaybackWatcher(
+            app, scope, { sourceFilter }, { _state.value.playbackStatus == Playback.PLAY }, ::onPhonePlayback,
+        ).also { it.start() }
         syncActivity()
         supervisor = scope.launch { supervise(address) }
     }
@@ -255,6 +261,11 @@ class Headset(
     override fun setAutomationsPaused(paused: Boolean) {
         prefs.automationsPaused = paused
         _state.update { it.copy(automationsPaused = paused) }
+    }
+
+    override fun reloadSourceFilter() {
+        sourceFilter = prefs.sourceFilter
+        watcher?.reconfigure()
     }
 
     override fun reloadRules() {
@@ -438,7 +449,8 @@ class Headset(
                 playbackSupported = true
                 val changed = _state.value.playbackStatus != e.status
                 _state.update { it.reduce(e) }
-                applyPlaying(e.status == Playback.PLAY)
+                // With an app filter the watcher decides; it reads the headset status as one input.
+                if (watcher?.filtering == true) watcher?.poke() else applyPlaying(e.status == Playback.PLAY)
                 if (changed) scope.launch { link?.request(Cmd.trackGet(), 1) }
             }
             is DeviceEvent.SourceSwitch -> {
@@ -679,7 +691,7 @@ class Headset(
     private fun onPhonePlayback(playing: Boolean) {
         // When the headset reports its active source it is authoritative: the
         // phone may be silent while a laptop plays through the XM6.
-        if (_state.value.playbackStatus != null) return
+        if (watcher?.filtering != true && _state.value.playbackStatus != null) return
         applyPlaying(playing)
     }
 

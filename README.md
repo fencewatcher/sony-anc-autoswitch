@@ -9,7 +9,7 @@ whatever is playing.
 The app speaks the reverse-engineered Sony **MDR v2** protocol over Bluetooth
 RFCOMM. It is XM6-only; an XM5 is refused by name.
 
-![version 4.0](https://img.shields.io/badge/version-4.0-blue)
+![version 4.1](https://img.shields.io/badge/version-4.1-blue)
 
 ## What it does
 
@@ -18,9 +18,18 @@ RFCOMM. It is XM6-only; an XM5 is refused by name.
   playback starts → noise cancelling, playback stops → ambient. Triggers:
   playback start/stop, headphones connect, put on / taken off, battery low, and
   on-device activity (still / walking / running / vehicle).
+- **Playback source** — choose which apps count as "playback" for the
+  start/stop triggers: any app, only the apps you pick (e.g. just Spotify), or
+  everything except the apps you pick. Needs notification access, because
+  Android only tells a normal app which app is playing through media sessions.
+  Limits: apps that don't publish a media session can't be identified, and
+  audio from another device on the headphones can't be tied to a phone app.
+  *Only these* ignores both; *All but these* still counts audio it can't
+  attribute unless a listed app is the one playing. Without access the app
+  falls back to counting all audio rather than leaving the headset stuck.
 - **Noise control** — NC / Ambient / Off, ambient level 1–20, voice
   passthrough, noise adaptive with Standard / High / Low sensitivity.
-- **Equalizer** — presets plus a draggable curve for Custom and User 1–5.
+- **Equalizer** — presets plus a draggable curve for Custom, User 1 and User 2 (the only editable profiles the XM6 has).
   What you see is read back from the headset.
 - **Audio** — DSEE (with the variant name the headset reports), BGM, cinema
   upmix, connection priority, speak-to-chat, pause when taken off, voice
@@ -109,7 +118,7 @@ and command-line tools if present:
 ```bash
 ./build-local.sh assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./build-local.sh assembleRelease        # unsigned, R8-shrunk
-./build-local.sh testDebugUnitTest      # 53 unit tests
+./build-local.sh testDebugUnitTest      # 59 unit tests
 ```
 
 ### Trying the UI without headphones
@@ -138,7 +147,7 @@ it into waiting until the next real connection.
 
 ## Verification status
 
-- **Unit tests (53):** framing, every payload decoder against the captured
+- **Unit tests (59):** framing, every payload decoder against the captured
   frames from earlier hardware sessions, the link against a fake headset
   (alternating sequence, same-sequence retransmit, ACK handling, ACK-less
   fallback, table mismatch, close), rules, battery estimator, cover colours.
