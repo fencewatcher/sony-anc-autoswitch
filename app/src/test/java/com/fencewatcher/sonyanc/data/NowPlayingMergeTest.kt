@@ -1,6 +1,6 @@
 package com.fencewatcher.sonyanc.data
 
-import com.fencewatcher.sonyanc.protocol.HeadsetMetadata
+import com.fencewatcher.sonyanc.protocol.TrackNames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,8 +9,10 @@ import org.junit.Test
 
 class NowPlayingMergeTest {
 
+    private val COLORS = ArtColors(0xFF123456.toInt(), 0xFF223344.toInt(), 0xFF112233.toInt())
+
     private fun metadata(track: String, album: String = "LP", artist: String = "Me") =
-        HeadsetMetadata(track, album, artist, "Pop", 2)
+        TrackNames(track, album, artist, "Pop", 2)
 
     private fun phone(title: String, packageName: String = "com.spotify.music") =
         NowPlaying(
@@ -20,7 +22,7 @@ class NowPlayingMergeTest {
             packageName = packageName,
             appLabel = "Spotify",
             artwork = null,
-            color = 0xFF123456.toInt(),
+            colors = COLORS,
             isPlaying = true,
         )
 
@@ -30,7 +32,7 @@ class NowPlayingMergeTest {
         assertEquals("Song", merged?.title)
         assertEquals("Me", merged?.artist)
         assertEquals("Spotify", merged?.appLabel)
-        assertEquals(0xFF123456.toInt(), merged?.color)
+        assertEquals(COLORS, merged?.colors)
         assertTrue(merged?.isPlaying == true)
 
         val different = NowPlayingMerge.merge(phone("Other Song"), metadata("Song"), 2)
@@ -43,14 +45,14 @@ class NowPlayingMergeTest {
     @Test
     fun `without settled headset names the phone session is used`() {
         val p = phone("Song")
-        val empty = HeadsetMetadata("", "", "", "", 1)
+        val empty = TrackNames("", "", "", "", 1)
         assertEquals(p, NowPlayingMerge.merge(p, empty, 1))
         assertEquals(p, NowPlayingMerge.merge(p, null, null))
     }
 
     @Test
     fun `avrcp placeholders are not shown`() {
-        val placeholder = HeadsetMetadata("Not Provided", "Unavailable", "Unavailable", "Unavailable", 2)
+        val placeholder = TrackNames("Not Provided", "Unavailable", "Unavailable", "Unavailable", 2)
         assertEquals(phone("Song"), NowPlayingMerge.merge(phone("Song"), placeholder, 1))
         assertNull(NowPlayingMerge.merge(null, placeholder, 1))
     }

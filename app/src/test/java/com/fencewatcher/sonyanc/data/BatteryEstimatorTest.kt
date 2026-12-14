@@ -12,10 +12,10 @@ class BatteryEstimatorTest {
     private val now = 1_000_000_000L
     private val hour = 60 * 60 * 1000L
 
-    private fun sample(t: Long, p: Int, charging: Int = 0, source: Int = BatteryHistory.SOURCE_MDR) =
-        BatteryHistory.Sample(t, p, source, ctx = 1, charging = charging)
+    private fun sample(t: Long, p: Int, charging: Int = 0, source: Int = BatterySample.SOURCE_MDR) =
+        BatterySample(t, p, source, ctx = 1, charging = charging)
 
-    private fun linear(from: Int, to: Int, hours: Int, end: Long = now): List<BatteryHistory.Sample> {
+    private fun linear(from: Int, to: Int, hours: Int, end: Long = now): List<BatterySample> {
         val start = end - hours * hour
         return (0..hours).map { i ->
             sample(start + i * hour, from + (to - from) * i / hours)

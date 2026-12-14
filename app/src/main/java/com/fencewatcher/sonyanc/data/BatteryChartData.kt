@@ -25,7 +25,7 @@ object BatteryChartData {
     )
 
     fun build(
-        samples: List<BatteryHistory.Sample>,
+        samples: List<BatterySample>,
         from: Long,
         to: Long,
         targetPoints: Int = 56,
@@ -33,7 +33,7 @@ object BatteryChartData {
         if (samples.isEmpty() || to <= from) return Series(emptyList(), from, to, 6 * 60 * 60 * 1000)
         val ideal = (to - from) / targetPoints.coerceAtLeast(1)
         val bucketMs = NICE_BUCKETS.firstOrNull { it >= ideal } ?: DAY
-        val groups = LinkedHashMap<Long, MutableList<BatteryHistory.Sample>>()
+        val groups = LinkedHashMap<Long, MutableList<BatterySample>>()
         for (s in samples) {
             if (s.t < from || s.t > to) continue
             val index = (s.t - from) / bucketMs

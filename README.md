@@ -1,128 +1,161 @@
 # Sony ANC Auto-Switch
 
-Local control for the **Sony WH-1000XM6**, without Sony | Sound Connect, a Sony
+Local control for the **Sony WH-1000XM6** without Sony | Sound Connect, a Sony
 account, or an `INTERNET` permission: noise control that follows what you are
-doing, a real EQ editor, multipoint control, and a live readout of what the
-headset is actually doing.
+doing, a 10-band EQ editor, multipoint control, and a readout of what the
+headset is actually doing. The interface takes its colour from the cover of
+whatever is playing.
 
 The app speaks the reverse-engineered Sony **MDR v2** protocol over Bluetooth
-RFCOMM. It is XM6-only: XM5 support was scrapped after the protocol paths could
-not be verified against real hardware.
+RFCOMM. It is XM6-only; an XM5 is refused by name.
 
-![version 3.3](https://img.shields.io/badge/version-3.3-blue)
+![version 4.0](https://img.shields.io/badge/version-4.0-blue)
 
 ## What it does
 
-- **Auto ANC** — rules bind a trigger to an ordered action list. Defaults:
-  playback starts → noise cancelling, playback stops → ambient.
-  Triggers include playback, connect/disconnect, put on/taken off, battery low,
-  and on-device activity (still / walking / running / vehicle).
-- **Full manual control** — NC / Ambient / Off, ambient level 1–20, voice
+- **Routines** — a rule binds one trigger to an ordered list of actions, with
+  optional conditions (time window and days, worn state, battery level). Defaults:
+  playback starts → noise cancelling, playback stops → ambient. Triggers:
+  playback start/stop, headphones connect, put on / taken off, battery low, and
+  on-device activity (still / walking / running / vehicle).
+- **Noise control** — NC / Ambient / Off, ambient level 1–20, voice
   passthrough, noise adaptive with Standard / High / Low sensitivity.
-- **10-band EQ** — presets plus a draggable curve for Custom and User 1/2.
-  Everything shown is read back from the headset.
-- **Audio features** — DSEE Extreme, BGM, upmix, speak-to-chat,
-  pause-when-taken-off, voice guidance volume, auto power off.
-- **Multipoint** — connected sources, active source switching, playback lock
-  ("Fix Playback"), unpair, pairing mode.
-- **Now playing card** — title, artist, album, album art and a gradient tint
-  sampled from the cover. Track names come from the headset's playback
-  controller, so it also works when a laptop or another source is playing;
-  artwork/colour come from the phone media session when the title matches.
-- **Battery** — live level, last-read age and a measured time-to-empty range.
-  The 14-day history is bucket-averaged with labelled axes, charging bands,
-  tap-to-inspect and per-mode drain. The estimate is recency-weighted,
-  context-matched and blended with the previous discharge while a new segment
-  is still young.
-- **Frame log** — every TX/RX frame with a timestamp and table, reachable from
-  the Home menu.
+- **Equalizer** — presets plus a draggable curve for Custom and User 1–5.
+  What you see is read back from the headset.
+- **Audio** — DSEE (with the variant name the headset reports), BGM, cinema
+  upmix, connection priority, speak-to-chat, pause when taken off, voice
+  guidance volume, auto power off, Quick Access slots.
+- **Multipoint** — paired sources, switching, playback lock, unpair, pairing mode.
+- **Now playing** — title, artist, album and cover. Names come from the
+  headset's playback controller, so a laptop playing through the XM6 shows up;
+  artwork and colours come from the phone's media session when the titles match.
+- **Battery** — level, time-to-empty estimate, and a 24 h / 7 d / 14 d history
+  with charging bands, tap-to-inspect and drain per noise mode.
+- **Frame log** — every frame in and out, plus a raw-hex sender, under the
+  Home menu.
 
-## Architecture
+## What 4.0 changed
 
-The rewrite separates four concerns instead of putting everything in one
-foreground service:
+4.0 is a rewrite of 3.x. The wire bytes that are verified on hardware are
+unchanged; everything around them was rebuilt.
+
+**Efficiency**
+
+- The media monitor no longer polls `isMusicActive` every 200 ms on the main
+  thread. Playback is event-driven (`AudioPlaybackCallback`, debounced).
+- Battery history is an append-only CSV, not a 3000-sample JSON document
+  rewritten on every reading. The old `battery_history.json` is imported once.
+- The accelerometer runs in a 5 s burst every 15 s (step detector batched), and
+  only while an enabled routine uses activity triggers. It used to run
+  continuously at game rate.
+- The now-playing monitor runs only while the UI is visible, not for the life
+  of the process.
+- The frame log is a fixed ring of raw bytes formatted on demand, and only wakes
+  the UI while the log screen is open.
+- The notification is rebuilt only when its content changes.
+- One supervisor coroutine owns the connection. Broadcasts only wake it.
+- No Material 3, no icon library (`material-icons-extended` alone was ~10 MB),
+  and R8 shrinks the app code: the release APK is about 1.1 MB.
+
+**Protocol and robustness** (see `PROTOCOL.md` §14 for detail)
+
+- The link now reads the headset's ACKs and follows its sequence bit, and
+  retransmits with the *same* sequence number only when neither ACK nor reply
+  arrives. Before, ACKs were discarded, the bit was toggled blindly, and a
+  retry could duplicate a SET.
+- The decoder's buffer is bounded and resynchronises on the next start byte.
+- Battery frames are checked for their subtype; wear changes arrive as a
+  notification (`F5 00`) instead of only by polling.
+- The voice-guidance SET reply (`0x47`) is accepted, so the value is no longer
+  retried and re-read.
+- The RFCOMM UUID is chosen from the device's cached SDP record rather than assumed.
+- The "is the headset around?" check no longer relies on hidden Bluetooth APIs
+  or on `BluetoothManager.getConnectedDevices` (which throws for A2DP/HFP).
+- Several rule actions (voice passthrough, noise adaptive, sensitivity,
+  ambient level) used to switch the headset into Ambient as a side effect.
+  They now keep the current mode.
+
+**Behaviour changes to know about**
+
+- A rule on *Headphones disconnect* can never act — the link is gone when it
+  fires — so the trigger is no longer offered. Old rules still load.
+- The location permission was dropped; it was never needed.
+- The battery-changed receiver is registered at runtime; a manifest receiver
+  cannot receive that broadcast on API 26+.
+- The RFCOMM channel-scan fallback was removed.
+
+## Layout
 
 ```
 app/src/main/java/com/fencewatcher/sonyanc/
-├── protocol/          Pure Kotlin: framing, commands, payload codecs. Unit-tested.
-├── device/            RFCOMM transport, MdrLink (stop-and-wait), HeadphoneController.
-├── rules/             Rule model, JSON store, time/condition evaluation.
-├── data/              Settings, battery history, media + activity monitors.
-├── service/           Foreground service: lifecycle + notification only.
-└── ui/                Jetpack Compose, one snapshot-driven screen per tab.
+├── protocol/   Framing, decoder, command builders, payload decoding. Pure Kotlin, unit-tested.
+├── device/     RFCOMM, MdrLink (ACK-aware stop-and-wait), Headset (supervisor, rules), HeadsetState.
+├── rules/      Rule model, JSON store, condition evaluation.
+├── data/       Prefs, battery history + estimator, now-playing, playback and activity monitors, cover colours.
+├── service/    Foreground service: lifecycle and notification only.
+└── ui/         Jetpack Compose (foundation only): theme, components, one file per screen.
+app/src/debug/ A demo headset and canned tracks for exercising the UI on an emulator.
 ```
 
-`HeadphoneController` is a process singleton created by `SonyAncApp`. It owns the
-socket and publishes one `StateFlow<HeadphoneState>`. The service and the
-activity both observe that flow; there is no broadcast-extras protocol to keep
-in sync. `MdrLink` serialises every command, because the link is strictly
-stop-and-wait, and acknowledges every incoming frame.
+`Headset` is a process singleton exposing one `StateFlow<HeadsetState>`; the
+service and the activity observe the same flow. `HeadsetState.reduce` is a pure
+function of decoded events.
 
 ## Building
 
-Requires JDK 17 and the Android SDK. On this host:
+JDK 17 and the Android SDK are required. `build-local.sh` finds a Homebrew JDK 17
+and command-line tools if present:
 
 ```bash
-./build-local.sh assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+./build-local.sh assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./build-local.sh assembleRelease        # unsigned, R8-shrunk
+./build-local.sh testDebugUnitTest      # 53 unit tests
 ```
 
-Or open the project in Android Studio and use *Build → Build APK(s)*.
+### Trying the UI without headphones
 
-Unit tests (protocol framing, payload codecs, rule conditions):
+A debug build can swap in a fake headset and generated covers:
 
 ```bash
-./build-local.sh testDebugUnitTest
+adb shell am start -S -n com.fencewatcher.sonyanc/.MainActivity \
+  --ez demo true --ei track 1 --ei tab 1
+# track: 0-2 canned covers, -1 nothing playing; tab: 0 Home 1 Sound 2 Devices 3 Routines
+# --es overlay battery|log      --es link waiting|stopped|error
 ```
+
+The demo code lives in `src/debug` and is not part of release builds.
 
 ## Installing
 
-1. Pair the headphones in **Settings → Bluetooth**.
-2. Install the APK and open the app.
-3. Pick the headphones on **Devices**, grant Bluetooth + notification access.
-4. Press **Start service**. The foreground notification is the control surface
-   when the app is not open.
+1. Pair the headphones in Android's Bluetooth settings.
+2. Install the APK and open the app; allow Bluetooth and notifications.
+3. Press **Start service** (or pick the headphones on **Devices**).
+4. For cover art and colours, grant notification access when asked. Rules do not need it.
 
-The service waits — without opening RFCOMM sockets — when the headphones are
-off or out of range, and wakes on the system's ACL-connected broadcast. It only
-runs the short retry ladder after a link that was live drops while the headset
-is still present. Bluetooth off/on is handled explicitly. The Powered off
-action latches the service into waiting until the next real connection.
+While the headphones are off or away the service waits without opening sockets
+and wakes on the system's connection broadcast. *Power off* from the app latches
+it into waiting until the next real connection.
 
-## Protocol notes
+## Verification status
 
-The short version:
-
-- Two command tables, selected by the frame type: `0x0C` (T1, main) and `0x0E`
-  (T2, peripheral + wear). Command bytes are shared; type bytes are disjoint.
-- Strict stop-and-wait, one shared sequence bit across both tables.
-- `reply = request + 1`, which is how replies are matched (SET acknowledgements
-  are notifications under the next command byte).
-- The XM6 noise-control subtype is `0x19`, not the `0x15`/`0x17` of older models.
-
-`PROTOCOL.md` contains the byte-level reference, a confidence tag on every
-claim, and the places where the published headers and the decompiled Sony app
-are both wrong. `sony-app-re/` holds the longer reverse-engineering notes.
-
-## Requirements
-
-- Android 8.0+ (API 26)
-- A paired Sony WH-1000XM6
-- Bluetooth enabled
+- **Unit tests (53):** framing, every payload decoder against the captured
+  frames from earlier hardware sessions, the link against a fake headset
+  (alternating sequence, same-sequence retransmit, ACK handling, ACK-less
+  fallback, table mismatch, close), rules, battery estimator, cover colours.
+- **Emulator:** every screen, the demo headset's interactions and a release
+  build with R8 were run on an Android 14 emulator.
+- **Not yet run on a real XM6:** the ACK-driven sequence handling, the new
+  presence check, the UUID selection and the `F5 00` wear notification. The
+  link keeps the old behaviour when it sees no ACKs, but this is the first thing
+  to check on hardware — open the frame log and look at the ACK lines.
 
 ## What is deliberately absent
 
-- **Firmware updates** — Sony-signed images and a model-specific flasher.
-- **360 Reality Audio / immersive personalisation** — server-side, licensed.
-- **Auto Play / music-service scenes** — server-delivered catalogue.
-- **Cloud settings** — replaced by local prefs; nothing leaves the phone.
-- **Analytics / telemetry** — none, by construction.
+Firmware updates, 360 Reality Audio, music-service scenes, cloud settings,
+analytics. Nothing leaves the phone.
 
 ## Credits
 
-- [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) — original
-  Sony protocol reverse engineering.
-- [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient) —
-  `libmdr`, the most complete byte layout reference.
-- [ruimartins23/xm6-control](https://github.com/ruimartins23/xm6-control) — live
-  XM6 capture and a macOS reference implementation.
+- [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) — original Sony protocol work.
+- [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient) — `libmdr`, the most complete byte layout reference.
+- [ruimartins23/xm6-control](https://github.com/ruimartins23/xm6-control) — XM6 capture and a macOS reference implementation.

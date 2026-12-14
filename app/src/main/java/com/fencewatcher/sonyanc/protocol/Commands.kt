@@ -1,425 +1,219 @@
 package com.fencewatcher.sonyanc.protocol
 
 /**
- * Wire-level constants and payload builders.
- *
- * Everything here is either (a) verified against a live WH-1000XM6, (b) read
- * from the decompiled Sony app's serialisers, or (c) explicitly marked
- * unverified. The two tables share command bytes but have disjoint type-byte
- * enums, so every builder carries its table.
+ * A stop-and-wait request: what to send, on which table, and which reply
+ * completes it. Every MDR pair is `reply = request + 1` (SET commands are
+ * answered by a NTFY under the next byte). The table is part of the match
+ * because the tables share command bytes.
  */
-object Commands {
-    // ---- Connect / discovery (table-independent) ----
-    const val CONNECT_GET_PROTOCOL_INFO = 0x00
-    const val CONNECT_GET_SUPPORT_FUNCTION = 0x06
+class Request(
+    val payload: ByteArray,
+    val table: Table = Table.T1,
+    val timeoutMs: Long = 1200L,
+    private val alternates: Int = 0,
+) {
+    val command: Int get() = payload[0].toInt() and 0xFF
+    private val expected: Int get() = (command + 1) and 0xFF
 
-    // ---- Power (same bytes in both tables) ----
-    const val POWER_GET_STATUS = 0x22
-    const val POWER_SET_STATUS = 0x24
-    const val POWER_GET_PARAM = 0x26
-    const val POWER_SET_PARAM = 0x28
-    const val POWER_TYPE_BATTERY = 0x00
-    const val POWER_TYPE_POWER_OFF = 0x03
-    const val POWER_TYPE_AUTO_POWER_OFF_WEARING = 0x05
-    const val POWER_OFF_USER = 0x01
+    fun accepts(command: Int) = command == expected || (alternates != 0 && command == alternates)
 
-    // ---- Noise control / ambient (T1, subtype 0x19 on the XM6) ----
-    const val NCASM_GET_PARAM = 0x66
-    const val NCASM_SET_PARAM = 0x68
-    const val NCASM_TYPE_XM6 = 0x19
+    init {
+        require(payload.isNotEmpty())
+    }
+}
 
-    // XM6 answers type 1; type 2 is the variant with function change.
-    const val PLAYBACK_TYPE_WITH_CALL_VOLUME = 0x01
-    const val PLAYBACK_TYPE_WITH_CALL_VOLUME_AND_FUNCTION_CHANGE = 0x02
-    const val PLAYBACK_TYPE = PLAYBACK_TYPE_WITH_CALL_VOLUME
-    const val PLAYBACK_CONTROL_PAUSE = 0x01
-    const val PLAYBACK_CONTROL_PLAY = 0x07
+/**
+ * Wire constants and request builders. Every byte here is either hardware
+ * verified on a WH-1000XM6, taken from Sony's app, or marked unverified in
+ * PROTOCOL.md. The XM6 noise-control subtype is 0x19, not 0x15/0x17.
+ */
+object Cmd {
+    // Families
+    private const val POWER_GET_STATUS = 0x22
+    private const val POWER_SET_STATUS = 0x24
+    private const val POWER_GET_PARAM = 0x26
+    private const val POWER_SET_PARAM = 0x28
+    private const val NC_GET = 0x66
+    private const val NC_SET = 0x68
+    private const val EQ_GET = 0x56
+    private const val EQ_SET = 0x58
+    private const val SYS_GET_STATUS = 0xF2
+    private const val SYS_GET_PARAM = 0xF6
+    private const val SYS_SET_PARAM = 0xF8
+    private const val SYS_GET_EXT = 0xFA
+    private const val SYS_SET_EXT = 0xFC
+    private const val COMMON_GET_STATUS = 0x12
+    private const val AUDIO_GET_STATUS = 0xE2
+    private const val AUDIO_GET_PARAM = 0xE6
+    private const val AUDIO_SET_PARAM = 0xE8
+    private const val PERI_GET_CAPABILITY = 0x30
+    private const val PERI_GET_STATUS = 0x32
+    private const val PERI_SET_STATUS = 0x34
+    private const val PERI_GET_PARAM = 0x36
+    private const val PERI_SET_PARAM = 0x38
+    private const val PERI_SET_EXT = 0x3C
+    private const val VOICE_GET = 0x46
+    private const val VOICE_SET = 0x48
 
-    // ---- Equalizer (T1) ----
-    const val EQ_GET_PARAM = 0x56
-    const val EQ_SET_PARAM = 0x58
-    const val EQ_TYPE = 0x00
-    const val EQ_BAND_COUNT = 10
-    const val EQ_BAND_OFFSET = 6
+    // Subtypes
+    const val NC_TYPE_XM6 = 0x19
+    const val TYPE_BATTERY = 0x00
+    const val TYPE_POWER_OFF = 0x03
+    const val TYPE_AUTO_POWER = 0x05
+    const val TYPE_PAUSE_ON_REMOVAL = 0x01
+    const val TYPE_SPEAK_TO_CHAT = 0x0C
+    const val TYPE_QUICK_ACCESS = 0x0D
+    const val TYPE_HEAD_GESTURE = 0x10
+    const val TYPE_WEAR = 0x00
+    const val TYPE_CODEC = 0x02
+    const val TYPE_UPSCALING_STATUS = 0x03
+    const val TYPE_DSEE = 0x01
+    const val TYPE_CONNECTION_MODE = 0x02
+    const val TYPE_UPMIX = 0x04
+    const val TYPE_LE_AUDIO = 0x05
+    const val TYPE_BGM = 0x09
+    const val TYPE_SOURCE_SWITCH = 0x01
+    const val TYPE_DEVICES_COD = 0x02
+    const val TYPE_MUSIC_HANDOVER = 0x03
+    const val TYPE_VOICE_VOLUME = 0x20
 
-    // ---- System (T1/T2; types are table-specific) ----
-    const val SYSTEM_GET_STATUS = 0xF2
-    const val SYSTEM_RET_STATUS = 0xF3
-    const val SYSTEM_SET_STATUS = 0xF4
-    const val SYSTEM_NTFY_STATUS = 0xF5
-    const val SYSTEM_GET_PARAM = 0xF6
-    const val SYSTEM_RET_PARAM = 0xF7
-    const val SYSTEM_SET_PARAM = 0xF8
-    const val SYSTEM_NTFY_PARAM = 0xF9
-    const val SYSTEM_GET_EXT_PARAM = 0xFA
-    const val SYSTEM_RET_EXT_PARAM = 0xFB
-    const val SYSTEM_SET_EXT_PARAM = 0xFC
-    const val SYSTEM_NTFY_EXT_PARAM = 0xFD
+    const val PLAYBACK_TYPE = 0x01
+    const val PLAYBACK_PAUSE = 0x01
+    const val PLAYBACK_PLAY = 0x07
 
-    const val SYSTEM_TYPE_PAUSE_BY_WEARING = 0x01
-    const val SYSTEM_TYPE_ASSIGNABLE = 0x03
-    const val SYSTEM_TYPE_VOICE_ASSISTANT = 0x04
-    const val SYSTEM_TYPE_CALL = 0x08
-    const val SYSTEM_TYPE_SPEAK_TO_CHAT = 0x0C
-    const val SYSTEM_TYPE_QUICK_ACCESS = 0x0D
-    const val SYSTEM_TYPE_HEAD_GESTURE = 0x10
+    const val EQ_BANDS = 10
+    const val EQ_OFFSET = 6
 
-    // ---- Common status (T1) ----
-    const val COMMON_GET_STATUS = 0x12
-    const val COMMON_RET_STATUS = 0x13
-    const val COMMON_NTFY_STATUS = 0x15
-    const val COMMON_TYPE_AUDIO_CODEC = 0x02
-    const val COMMON_TYPE_UPSCALING = 0x03
+    const val AUTO_POWER_TAKEN_OFF = 0x10
+    const val AUTO_POWER_NEVER = 0x11
 
-    // ---- Audio (T1) ----
-    const val AUDIO_GET_STATUS = 0xE2
-    const val AUDIO_RET_STATUS = 0xE3
-    const val AUDIO_GET_PARAM = 0xE6
-    const val AUDIO_SET_PARAM = 0xE8
-    const val AUDIO_TYPE_UPSCALING = 0x01
-    const val AUDIO_TYPE_CONNECTION_MODE = 0x02
-    const val AUDIO_TYPE_UPMIX_CINEMA = 0x04
-    const val AUDIO_TYPE_LE_AUDIO = 0x05
-    const val AUDIO_TYPE_BGM = 0x09
-
-    const val PRIOR_SOUND_QUALITY = 0x00
-    const val PRIOR_CONNECTION_QUALITY = 0x01
-
-    // ---- Peripheral / multipoint (T2 only) ----
-    const val PERI_GET_CAPABILITY = 0x30
-    const val PERI_GET_STATUS = 0x32
-    const val PERI_SET_STATUS = 0x34
-    const val PERI_NTFY_STATUS = 0x35
-    const val PERI_GET_PARAM = 0x36
-    const val PERI_RET_PARAM = 0x37
-    const val PERI_SET_PARAM = 0x38
-    const val PERI_NTFY_PARAM = 0x39
-    const val PERI_SET_EXT_PARAM = 0x3C
-    const val PERI_NTFY_EXT_PARAM = 0x3D
-
-    const val PERI_TYPE_DEVICE_MANAGEMENT = 0x00
-    const val PERI_TYPE_SOURCE_SWITCH = 0x01
-    const val PERI_TYPE_DEVICE_MANAGEMENT_COD = 0x02
-    const val PERI_TYPE_MUSIC_HANDOVER = 0x03
-
-    const val PERI_BT_MODE_NORMAL = 0x00
-    const val PERI_BT_MODE_INQUIRY_SCAN = 0x01
-    const val CONN_ACTION_DISCONNECT = 0x00
-    const val CONN_ACTION_CONNECT = 0x01
-    const val CONN_ACTION_UNPAIR = 0x02
-
-    // ---- Wear status (T2 only) ----
-    const val WEAR_TYPE = 0x00
-
-    // ---- Voice guidance (T2 only; on T1 these bytes mean LE Audio) ----
-    const val VOICE_GET_PARAM = 0x46
-    const val VOICE_SET_PARAM = 0x48
-    const val VOICE_TYPE_VOLUME = 0x20
     const val VOICE_MIN = -2
     const val VOICE_MAX = 2
 
-    // ---- Quick Access wire values ----
+    const val ACTION_DISCONNECT = 0x00
+    const val ACTION_CONNECT = 0x01
+    const val ACTION_UNPAIR = 0x02
+
+    const val BT_NORMAL = 0x00
+    const val BT_INQUIRY_SCAN = 0x01
+
+    // Quick Access wire values
     const val QA_NONE = 0x00
     const val QA_SPOTIFY = 0x01
     const val QA_ENDEL = 0x02
     const val QA_AMAZON_MUSIC = 0x03
-    const val QA_XIAO = 0x04
-    const val QA_QMSC_DIRECT = 0x07
     const val QA_YOUTUBE_MUSIC = 0x0C
 
-    // ---- Power-off values ----
-    const val AUTO_POWER_WHEN_TAKEN_OFF = 0x10
-    const val AUTO_POWER_NEVER = 0x11
+    /** Several features use an inverted flag: 0x00 means enabled. */
+    private fun inv(on: Boolean) = if (on) 0x00 else 0x01
+    private fun flag(on: Boolean) = if (on) 0x01 else 0x00
 
-    /** EnableDisable is inverted for several features: 0x00 = enabled. */
-    fun invertedEnable(on: Boolean): Byte = if (on) 0x00 else 0x01
+    private fun r(vararg b: Int, table: Table = Table.T1, alt: Int = 0) =
+        Request(ByteArray(b.size) { b[it].toByte() }, table, alternates = alt)
 
-    // ---- Builders ----
+    // ---- Connect ----
+    fun protocolInfo() = r(0x00, 0x00)
+    fun supportFunctions() = r(0x06, 0x00)
 
-    fun protocolInfo() = req(byteArrayOf(CONNECT_GET_PROTOCOL_INFO.toByte(), 0x00))
+    // ---- Power ----
+    fun battery() = r(POWER_GET_STATUS, TYPE_BATTERY)
+    fun powerOff() = r(POWER_SET_STATUS, TYPE_POWER_OFF, 0x01)
+    fun autoPowerGet() = r(POWER_GET_PARAM, TYPE_AUTO_POWER)
+    fun autoPowerSet(value: Int) = r(POWER_SET_PARAM, TYPE_AUTO_POWER, value, 0x00)
 
-    fun supportFunctions() = req(byteArrayOf(CONNECT_GET_SUPPORT_FUNCTION.toByte(), 0x00))
-
-    fun battery() = req(byteArrayOf(POWER_GET_STATUS.toByte(), POWER_TYPE_BATTERY.toByte()))
-
-    fun powerOff() = req(
-        byteArrayOf(POWER_SET_STATUS.toByte(), POWER_TYPE_POWER_OFF.toByte(), POWER_OFF_USER.toByte()),
-    )
-
-    fun autoPowerGet() = req(
-        byteArrayOf(POWER_GET_PARAM.toByte(), POWER_TYPE_AUTO_POWER_OFF_WEARING.toByte()),
-    )
-
-    fun autoPowerSet(value: Int) = req(
-        byteArrayOf(
-            POWER_SET_PARAM.toByte(),
-            POWER_TYPE_AUTO_POWER_OFF_WEARING.toByte(),
-            value.toByte(),
-            0x00,
-        ),
-    )
-
-    fun noiseGet() = req(byteArrayOf(NCASM_GET_PARAM.toByte(), NCASM_TYPE_XM6.toByte()))
+    // ---- Noise control ----
+    fun noiseGet() = r(NC_GET, NC_TYPE_XM6)
 
     /**
-     * The 9-byte noise-control payload. Layout, from the decompiled
-     * `MODE_NC_ASM_DUAL_NC_MODE_SWITCH_AND_ASM_SEAMLESS_NA` serialiser:
-     *
-     * ```
-     * 68 19 | valueChangeStatus | ncOnOff | mode(NC=0,ASM=1) |
-     *       | ambientMode(0 normal,1 voice) | level | noiseAdaptive | naSensitivity
-     * ```
+     * `68 19 | 01 | on | asm | voice | level | adaptive | sensitivity`
+     * (`MODE_NC_ASM_DUAL_NC_MODE_SWITCH_AND_ASM_SEAMLESS_NA`).
      */
-    fun noiseSet(
-        mode: NoiseMode,
-        ambientLevel: Int = 20,
-        voicePassthrough: Boolean = false,
-        autoAmbient: Boolean = false,
-        adaptiveSensitivity: Int = 0,
-    ): MdrRequest {
-        val onOff = if (mode == NoiseMode.OFF) 0x00 else 0x01
-        val modeByte = if (mode == NoiseMode.AMBIENT) 0x01 else 0x00
-        return req(
-            byteArrayOf(
-                NCASM_SET_PARAM.toByte(), NCASM_TYPE_XM6.toByte(),
-                0x01, onOff.toByte(), modeByte.toByte(),
-                if (voicePassthrough) 0x01 else 0x00,
-                ambientLevel.coerceIn(1, 20).toByte(),
-                if (autoAmbient) 0x01 else 0x00,
-                adaptiveSensitivity.coerceIn(0, 2).toByte(),
-            ),
-        )
-    }
-
-    fun eqGet() = req(byteArrayOf(EQ_GET_PARAM.toByte(), EQ_TYPE.toByte()))
-
-    fun eqSetPreset(presetId: Int) = req(
-        byteArrayOf(EQ_SET_PARAM.toByte(), EQ_TYPE.toByte(), presetId.toByte(), 0x00),
+    fun noiseSet(s: NoiseState) = r(
+        NC_SET, NC_TYPE_XM6, 0x01,
+        if (s.mode == NoiseMode.OFF) 0 else 1,
+        if (s.mode == NoiseMode.AMBIENT) 1 else 0,
+        flag(s.voicePassthrough),
+        s.ambientLevel.coerceIn(1, 20),
+        flag(s.adaptive),
+        s.sensitivity.coerceIn(0, 2),
     )
 
-    fun eqSetBands(profileId: Int, bands: IntArray): MdrRequest {
-        val payload = ByteArray(4 + bands.size)
-        payload[0] = EQ_SET_PARAM.toByte()
-        payload[1] = EQ_TYPE.toByte()
-        payload[2] = profileId.toByte()
-        payload[3] = bands.size.toByte()
-        bands.forEachIndexed { i, value ->
-            payload[4 + i] = (value + EQ_BAND_OFFSET).coerceIn(0, 2 * EQ_BAND_OFFSET).toByte()
-        }
-        return req(payload)
-    }
-
-    fun speakToChatGet() = req(
-        byteArrayOf(SYSTEM_GET_PARAM.toByte(), SYSTEM_TYPE_SPEAK_TO_CHAT.toByte()),
-    )
-
-    fun speakToChatSet(on: Boolean) = req(
-        byteArrayOf(
-            SYSTEM_SET_PARAM.toByte(), SYSTEM_TYPE_SPEAK_TO_CHAT.toByte(),
-            invertedEnable(on), 0x01,
-        ),
-    )
-
-    fun speakToChatConfigGet() = req(
-        byteArrayOf(SYSTEM_GET_EXT_PARAM.toByte(), SYSTEM_TYPE_SPEAK_TO_CHAT.toByte()),
-    )
-
-    fun speakToChatConfigSet(sensitivity: Int, timeout: Int) = req(
-        byteArrayOf(
-            SYSTEM_SET_EXT_PARAM.toByte(), SYSTEM_TYPE_SPEAK_TO_CHAT.toByte(),
-            sensitivity.toByte(), timeout.toByte(),
-        ),
-    )
-
-    fun pauseWhenTakenOffGet() = req(
-        byteArrayOf(SYSTEM_GET_PARAM.toByte(), SYSTEM_TYPE_PAUSE_BY_WEARING.toByte()),
-    )
-
-    fun pauseWhenTakenOffSet(on: Boolean) = req(
-        byteArrayOf(
-            SYSTEM_SET_PARAM.toByte(), SYSTEM_TYPE_PAUSE_BY_WEARING.toByte(),
-            invertedEnable(on),
-        ),
-    )
-
-    fun dseeGet() = req(
-        byteArrayOf(AUDIO_GET_PARAM.toByte(), AUDIO_TYPE_UPSCALING.toByte()),
-    )
-
-    fun dseeSet(on: Boolean) = req(
-        byteArrayOf(
-            AUDIO_SET_PARAM.toByte(), AUDIO_TYPE_UPSCALING.toByte(),
-            if (on) 0x01 else 0x00,
-        ),
-    )
-
-    fun bgmGet() = req(
-        byteArrayOf(AUDIO_GET_PARAM.toByte(), AUDIO_TYPE_BGM.toByte()),
-    )
-
-    fun bgmSet(on: Boolean, roomSize: Int = 0x04) = req(
-        byteArrayOf(
-            AUDIO_SET_PARAM.toByte(), AUDIO_TYPE_BGM.toByte(),
-            invertedEnable(on), roomSize.toByte(),
-        ),
-    )
-
-    fun upmixGet() = req(
-        byteArrayOf(AUDIO_GET_PARAM.toByte(), AUDIO_TYPE_UPMIX_CINEMA.toByte()),
-    )
-
-    fun upmixSet(on: Boolean) = req(
-        byteArrayOf(
-            AUDIO_SET_PARAM.toByte(), AUDIO_TYPE_UPMIX_CINEMA.toByte(),
-            invertedEnable(on),
-        ),
-    )
-
-    fun connectionModeGet() = req(
-        byteArrayOf(AUDIO_GET_PARAM.toByte(), AUDIO_TYPE_CONNECTION_MODE.toByte()),
-    )
-
-    fun connectionModeSet(soundQualityPriority: Boolean) = req(
-        byteArrayOf(
-            AUDIO_SET_PARAM.toByte(), AUDIO_TYPE_CONNECTION_MODE.toByte(),
-            (if (soundQualityPriority) PRIOR_SOUND_QUALITY else PRIOR_CONNECTION_QUALITY).toByte(),
-        ),
-    )
-
-    fun codecGet() = req(
-        byteArrayOf(COMMON_GET_STATUS.toByte(), COMMON_TYPE_AUDIO_CODEC.toByte()),
-    )
-
-    fun upscalingStatusGet() = req(
-        byteArrayOf(COMMON_GET_STATUS.toByte(), COMMON_TYPE_UPSCALING.toByte()),
-    )
-
-    fun leAudioGet() = req(
-        byteArrayOf(AUDIO_GET_STATUS.toByte(), AUDIO_TYPE_LE_AUDIO.toByte()),
-    )
-
-    /** Unverified wire order; only offered behind the debug door. */
-    fun leAudioSet(leAudio: Boolean) = req(
-        byteArrayOf(
-            AUDIO_SET_PARAM.toByte(), AUDIO_TYPE_LE_AUDIO.toByte(),
-            invertedEnable(leAudio), invertedEnable(!leAudio),
-        ),
-    )
-
-    fun wearGet() = req(
-        byteArrayOf(SYSTEM_GET_STATUS.toByte(), WEAR_TYPE.toByte()),
-        MdrTable.T2,
-    )
-
-    fun quickAccessEnabledGet() = req(
-        byteArrayOf(SYSTEM_GET_STATUS.toByte(), SYSTEM_TYPE_QUICK_ACCESS.toByte()),
-    )
-
-    fun quickAccessFunctionsGet() = req(
-        byteArrayOf(SYSTEM_GET_PARAM.toByte(), SYSTEM_TYPE_QUICK_ACCESS.toByte()),
-    )
-
-    fun quickAccessFunctionsSet(functions: IntArray) = req(
-        ByteArray(3 + functions.size).apply {
-            this[0] = SYSTEM_SET_PARAM.toByte()
-            this[1] = SYSTEM_TYPE_QUICK_ACCESS.toByte()
-            this[2] = functions.size.toByte()
-            functions.forEachIndexed { i, value -> this[3 + i] = value.toByte() }
+    // ---- Equalizer ----
+    fun eqGet() = r(EQ_GET, 0x00)
+    fun eqSetPreset(id: Int) = r(EQ_SET, 0x00, id, 0x00)
+    fun eqSetBands(profile: Int, bands: IntArray) = Request(
+        ByteArray(4 + bands.size).also {
+            it[0] = EQ_SET.toByte(); it[1] = 0; it[2] = profile.toByte(); it[3] = bands.size.toByte()
+            bands.forEachIndexed { i, v -> it[4 + i] = (v + EQ_OFFSET).coerceIn(0, 2 * EQ_OFFSET).toByte() }
         },
     )
 
-    // ---- Playback controller (T1) ----
-    // The headset relays the active AVRCP source's names and playback state.
-
-    fun playbackMetadataGet(type: Int = PLAYBACK_TYPE) =
-        req(byteArrayOf(0xA6.toByte(), type.toByte()), alternateReplies = setOf(0xA9))
-
-    fun playbackStatusGet(type: Int = PLAYBACK_TYPE) =
-        req(byteArrayOf(0xA2.toByte(), type.toByte()), alternateReplies = setOf(0xA5))
-
-    fun playbackControl(control: Int, type: Int = PLAYBACK_TYPE) =
-        req(byteArrayOf(0xA4.toByte(), type.toByte(), 0x01, control.toByte()), alternateReplies = setOf(0xA5))
-
-    fun voiceGuidanceGet() = req(
-        byteArrayOf(VOICE_GET_PARAM.toByte(), VOICE_TYPE_VOLUME.toByte()),
-        MdrTable.T2,
+    // ---- System ----
+    fun speakToChatGet() = r(SYS_GET_PARAM, TYPE_SPEAK_TO_CHAT)
+    fun speakToChatSet(on: Boolean) = r(SYS_SET_PARAM, TYPE_SPEAK_TO_CHAT, inv(on), 0x01)
+    fun speakToChatConfigGet() = r(SYS_GET_EXT, TYPE_SPEAK_TO_CHAT)
+    fun speakToChatConfigSet(sensitivity: Int, timeout: Int) =
+        r(SYS_SET_EXT, TYPE_SPEAK_TO_CHAT, sensitivity, timeout)
+    fun pauseOnRemovalGet() = r(SYS_GET_PARAM, TYPE_PAUSE_ON_REMOVAL)
+    fun pauseOnRemovalSet(on: Boolean) = r(SYS_SET_PARAM, TYPE_PAUSE_ON_REMOVAL, inv(on))
+    fun wearGet() = r(SYS_GET_STATUS, TYPE_WEAR, table = Table.T2)
+    fun quickAccessEnabledGet() = r(SYS_GET_STATUS, TYPE_QUICK_ACCESS)
+    fun quickAccessGet() = r(SYS_GET_PARAM, TYPE_QUICK_ACCESS)
+    fun quickAccessSet(functions: IntArray) = Request(
+        ByteArray(3 + functions.size).also {
+            it[0] = SYS_SET_PARAM.toByte(); it[1] = TYPE_QUICK_ACCESS.toByte(); it[2] = functions.size.toByte()
+            functions.forEachIndexed { i, v -> it[3 + i] = v.toByte() }
+        },
     )
 
-    fun voiceGuidanceSet(value: Int) = req(
-        byteArrayOf(
-            VOICE_SET_PARAM.toByte(), VOICE_TYPE_VOLUME.toByte(),
-            value.coerceIn(VOICE_MIN, VOICE_MAX).toByte(), 0x00,
-        ),
-        MdrTable.T2,
-    )
+    // ---- Audio ----
+    fun dseeGet() = r(AUDIO_GET_PARAM, TYPE_DSEE)
+    fun dseeSet(on: Boolean) = r(AUDIO_SET_PARAM, TYPE_DSEE, flag(on))
+    fun bgmGet() = r(AUDIO_GET_PARAM, TYPE_BGM)
+    fun bgmSet(on: Boolean, room: Int = 0x04) = r(AUDIO_SET_PARAM, TYPE_BGM, inv(on), room)
+    fun upmixGet() = r(AUDIO_GET_PARAM, TYPE_UPMIX)
+    fun upmixSet(on: Boolean) = r(AUDIO_SET_PARAM, TYPE_UPMIX, inv(on))
+    fun connectionModeGet() = r(AUDIO_GET_PARAM, TYPE_CONNECTION_MODE)
+    fun connectionModeSet(soundQuality: Boolean) =
+        r(AUDIO_SET_PARAM, TYPE_CONNECTION_MODE, if (soundQuality) 0x00 else 0x01)
+    fun codecGet() = r(COMMON_GET_STATUS, TYPE_CODEC)
+    fun upscalingGet() = r(COMMON_GET_STATUS, TYPE_UPSCALING_STATUS)
+    fun leAudioGet() = r(AUDIO_GET_STATUS, TYPE_LE_AUDIO)
 
-    fun peripheralCapability() = req(
-        byteArrayOf(PERI_GET_CAPABILITY.toByte(), PERI_TYPE_DEVICE_MANAGEMENT_COD.toByte()),
-        MdrTable.T2,
-    )
+    // ---- Playback controller (relays the active AVRCP source) ----
+    fun trackGet() = r(0xA6, PLAYBACK_TYPE, alt = 0xA9)
+    fun playbackGet() = r(0xA2, PLAYBACK_TYPE, alt = 0xA5)
+    fun playbackControl(control: Int) = r(0xA4, PLAYBACK_TYPE, 0x01, control, alt = 0xA5)
 
-    fun deviceList() = req(
-        byteArrayOf(PERI_GET_PARAM.toByte(), PERI_TYPE_DEVICE_MANAGEMENT_COD.toByte()),
-        MdrTable.T2,
-    )
+    // ---- Voice guidance (T2) ----
+    fun voiceGet() = r(VOICE_GET, TYPE_VOICE_VOLUME, table = Table.T2)
+    fun voiceSet(value: Int) =
+        r(VOICE_SET, TYPE_VOICE_VOLUME, value.coerceIn(VOICE_MIN, VOICE_MAX), 0x00, table = Table.T2, alt = 0x47)
 
-    fun musicHandoverGet() = req(
-        byteArrayOf(PERI_GET_PARAM.toByte(), PERI_TYPE_MUSIC_HANDOVER.toByte()),
-        MdrTable.T2,
-    )
+    // ---- Peripheral / multipoint (T2) ----
+    fun peripheralCapability() = r(PERI_GET_CAPABILITY, TYPE_DEVICES_COD, table = Table.T2)
+    fun deviceList() = r(PERI_GET_PARAM, TYPE_DEVICES_COD, table = Table.T2)
+    fun musicHandoverGet() = r(PERI_GET_PARAM, TYPE_MUSIC_HANDOVER, table = Table.T2)
+    fun sourceSwitchGet() = r(PERI_GET_PARAM, TYPE_SOURCE_SWITCH, table = Table.T2)
 
-    fun sourceSwitchGet() = req(
-        byteArrayOf(PERI_GET_PARAM.toByte(), PERI_TYPE_SOURCE_SWITCH.toByte()),
-        MdrTable.T2,
-    )
+    /** The wire value is "source switch enabled": locking playback writes 0x00. */
+    fun sourceSwitchSet(fixPlayback: Boolean) =
+        r(PERI_SET_PARAM, TYPE_SOURCE_SWITCH, if (fixPlayback) 0x00 else 0x01, table = Table.T2)
 
-    fun sourceSwitchSet(fixPlayback: Boolean) = req(
-        byteArrayOf(
-            PERI_SET_PARAM.toByte(), PERI_TYPE_SOURCE_SWITCH.toByte(),
-            if (fixPlayback) 0x00 else 0x01,
-        ),
-        MdrTable.T2,
-    )
-
-    fun sourceSwitchTo(mac: String): MdrRequest? {
-        val address = mac.trim().uppercase()
-        if (address.length != 17) return null
-        return req(
-            byteArrayOf(PERI_SET_EXT_PARAM.toByte(), PERI_TYPE_SOURCE_SWITCH.toByte()) +
-                address.encodeToByteArray(),
-            MdrTable.T2,
-        )
+    fun switchTo(mac: String): Request? = mac17(mac)?.let {
+        Request(byteArrayOf(PERI_SET_EXT.toByte(), TYPE_SOURCE_SWITCH.toByte()) + it, Table.T2)
     }
 
-    fun pairedDeviceAction(action: Int, mac: String): MdrRequest? {
-        val address = mac.trim().uppercase()
-        if (address.length != 17) return null
-        return req(
-            byteArrayOf(
-                PERI_SET_EXT_PARAM.toByte(), PERI_TYPE_DEVICE_MANAGEMENT_COD.toByte(),
-                action.toByte(),
-            ) + address.encodeToByteArray(),
-            MdrTable.T2,
-        )
+    fun deviceAction(action: Int, mac: String): Request? = mac17(mac)?.let {
+        Request(byteArrayOf(PERI_SET_EXT.toByte(), TYPE_DEVICES_COD.toByte(), action.toByte()) + it, Table.T2)
     }
 
-    fun pairingModeGet() = req(
-        byteArrayOf(PERI_GET_STATUS.toByte(), PERI_TYPE_DEVICE_MANAGEMENT_COD.toByte()),
-        MdrTable.T2,
+    fun pairingModeGet() = r(PERI_GET_STATUS, TYPE_DEVICES_COD, table = Table.T2)
+    fun pairingModeSet(enter: Boolean) = r(
+        PERI_SET_STATUS, TYPE_DEVICES_COD,
+        if (enter) BT_INQUIRY_SCAN else BT_NORMAL, 0x01, table = Table.T2,
     )
 
-    fun pairingModeSet(enter: Boolean) = req(
-        byteArrayOf(
-            PERI_SET_STATUS.toByte(), PERI_TYPE_DEVICE_MANAGEMENT_COD.toByte(),
-            (if (enter) PERI_BT_MODE_INQUIRY_SCAN else PERI_BT_MODE_NORMAL).toByte(),
-            0x01,
-        ),
-        MdrTable.T2,
-    )
-
-    private fun req(
-        payload: ByteArray,
-        table: MdrTable = MdrTable.T1,
-        alternateReplies: Set<Int> = emptySet(),
-    ) = MdrRequest(payload, table, alternateReplies = alternateReplies)
+    private fun mac17(mac: String): ByteArray? =
+        mac.trim().uppercase().takeIf { it.length == 17 }?.encodeToByteArray()
 }

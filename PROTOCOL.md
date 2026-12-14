@@ -4,7 +4,7 @@ Byte-level notes for the **WH-1000XM6**, as implemented in `protocol/` and
 verified against captures where possible. Sources, in order of trust:
 
 1. **Frames exchanged with a real XM6** (the debug log of this app).
-2. **The decompiled Sony | Sound Connect app v13.2.2** (`sony-app-re/out/main/sources`).
+2. **The decompiled Sony | Sound Connect app v13.2.2** (class names are cited where they are used below).
 3. Published open-source headers (`libmdr`, Gadgetbridge) — used only as a hint.
 
 A field name in a header is not evidence about this model. Two field positions
@@ -33,7 +33,8 @@ synchronized method. A capture showing T2 `seq=0` followed by T1 `seq=1` is this
 shared counter working, not a collision. Both counters reset on connect.
 
 Every non-ACK frame the phone receives must be ACKed with the flipped sequence
-bit, or the headset closes the channel.
+bit, or the headset closes the channel. See §14 for how the app now tracks the
+sequence from the headset's ACKs.
 
 ## 2. The two tables
 
@@ -331,3 +332,54 @@ Claims that were wrong in earlier documentation, retained as warnings:
 - LE Audio write field order is not confirmed; the UI does not expose it.
 - The exact trigger for the headset closing the channel was never isolated.
 - Other models are out of scope; this app refuses an XM5 by name.
+
+## 14. Changes in 4.0
+
+Everything in this section comes from reading other implementations
+(Gadgetbridge, `libmdr`, xm6-control) and from the app's own notes, plus unit
+tests against a fake headset. **None of it has been run against a real XM6 yet**;
+the tags say so.
+
+**Sequence tracking (`MdrLink`).** The sender adopts the sequence bit from the
+ACK it receives; an ACK whose bit equals the local one is stale and ignored.
+If neither an ACK nor the reply arrives within 700 ms the frame is resent with
+the *same* sequence bit; once an ACK has arrived only the reply is awaited, so a
+SET is never duplicated. If a reply arrives with no ACK at all, the link falls
+back to the old behaviour of toggling locally. Tag: *research + unit-tested,
+hardware-unverified*. Gadgetbridge does not retransmit at all.
+
+**Decoder.** The receive buffer is bounded (`MAX_PAYLOAD = 2048`). A bad
+checksum, implausible length or unknown type drops the frame and resynchronises
+on the next `0x3E`. ACK frames are surfaced to the link instead of discarded.
+
+**Handshake.** The session starts with protocol-info (`00 00`, T1) and the
+supported-functions query before anything else, as `libmdr` requires. Tag:
+*research, hardware-unverified*.
+
+**RFCOMM UUID.** The service record in the headset's cached SDP data decides
+which UUID to open: v2 `956c7b26-d49a-4ba8-b03f-b17d393cb6e2` unless the record
+offers only v1 `96cc203e-5068-46ad-b32d-e316f5e069ba`. xm6-control claims the
+XM6 uses the v1 UUID, which contradicts the previous app version that works on
+hardware with v2; reading the record avoids having to decide. Secure is tried
+before insecure; `fetchUuidsWithSdp` runs once if both fail.
+
+**Battery subtype.** `0x22`/`0x23`/`0x25` frames carry a subtype byte:
+`0x00` single, `0x01` dual (two values), `0x09` left/right, `0x0A` case. The
+old decoder read the level without checking it, so a left/right or case frame
+could have been taken for the main reading. Only subtype `0x00` is used.
+
+**Wear notification.** T2 `F5 00 <code>` is sent when the headset is put on or
+taken off; the app now decodes it as a wear event instead of relying on the
+30-second poll. The poll stays as a fallback.
+
+**Voice-guidance reply.** A SET on T2 `48 20` is answered `47 20 <value>` (the
+GET reply, not `49`). The app notes recorded this; the old code waited for
+`0x49`, timed out and retried. Both are accepted now.
+
+**Rules and noise state.** Actions that change one noise setting rebuild the
+full `68 19 …` payload from the last known state and **keep the current
+mode**; before, they forced Ambient.
+
+**Open, still.** The capability bitmap, LE Audio write order, the exact trigger
+for the headset closing the channel (§13), and everything tagged
+hardware-unverified above.

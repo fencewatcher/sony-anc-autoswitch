@@ -46,7 +46,7 @@ object BatteryEstimator {
     )
 
     fun estimate(
-        samples: List<BatteryHistory.Sample>,
+        samples: List<BatterySample>,
         now: Long,
         currentContext: Int,
     ): Result? {
@@ -118,17 +118,17 @@ object BatteryEstimator {
         )
     }
 
-    private fun isCharging(sample: BatteryHistory.Sample): Boolean =
+    private fun isCharging(sample: BatterySample): Boolean =
         sample.charging == 1 || sample.charging == 3
 
-    private fun currentLevel(samples: List<BatteryHistory.Sample>): Int {
+    private fun currentLevel(samples: List<BatterySample>): Int {
         val last = samples.last()
-        val mdr = samples.lastOrNull { it.source == BatteryHistory.SOURCE_MDR }
+        val mdr = samples.lastOrNull { it.source == BatterySample.SOURCE_MDR }
         return if (mdr != null && last.t - mdr.t <= MDR_LEVEL_WINDOW_MS) mdr.p else last.p
     }
 
     /** A rise only splits a segment once it persists; a lone +1 is noise. */
-    private fun lastInferredCharge(samples: List<BatteryHistory.Sample>): Int? {
+    private fun lastInferredCharge(samples: List<BatterySample>): Int? {
         var last: Int? = null
         for (i in 1 until samples.size) {
             val prev = samples[i - 1]
@@ -150,7 +150,7 @@ object BatteryEstimator {
      * too young to stand on its own.
      */
     private fun earlierFit(
-        samples: List<BatteryHistory.Sample>,
+        samples: List<BatterySample>,
         currentStart: Int,
         now: Long,
         currentContext: Int,
@@ -171,7 +171,7 @@ object BatteryEstimator {
     }
 
     private fun fit(
-        raw: List<BatteryHistory.Sample>,
+        raw: List<BatterySample>,
         now: Long,
         currentContext: Int,
     ): Fit? {
@@ -207,7 +207,7 @@ object BatteryEstimator {
         val ciPerHour: Double,
     )
     private fun weightedFit(
-        points: List<BatteryHistory.Sample>,
+        points: List<BatterySample>,
         now: Long,
     ): WeightedFit? {
         if (points.size < 2) return null
@@ -248,9 +248,9 @@ object BatteryEstimator {
         )
     }
 
-    private fun downsample(samples: List<BatteryHistory.Sample>, maxPoints: Int): List<BatteryHistory.Sample> {
+    private fun downsample(samples: List<BatterySample>, maxPoints: Int): List<BatterySample> {
         if (samples.size <= maxPoints) return samples
-        val out = ArrayList<BatteryHistory.Sample>(maxPoints)
+        val out = ArrayList<BatterySample>(maxPoints)
         for (i in 0 until maxPoints) {
             val index = (i.toLong() * (samples.size - 1) / (maxPoints - 1)).toInt()
             out.add(samples[index])
@@ -258,9 +258,24 @@ object BatteryEstimator {
         return out
     }
 
-    private fun maxGapMs(samples: List<BatteryHistory.Sample>): Long {
+    private fun maxGapMs(samples: List<BatterySample>): Long {
         var max = 0L
         for (i in 1 until samples.size) max = maxOf(max, samples[i].t - samples[i - 1].t)
         return max
+    }
+}
+
+/** One stored battery reading. `charging`: 0 not, 1 charging, 2 unknown, 3 charged, -1 not reported. */
+data class BatterySample(
+    val t: Long,
+    val p: Int,
+    val source: Int,
+    /** Context bits: playing (1), worn (2), noise mode (<< 2). */
+    val ctx: Int = 0,
+    val charging: Int = -1,
+) {
+    companion object {
+        const val SOURCE_MDR = 0
+        const val SOURCE_SYSTEM = 1
     }
 }

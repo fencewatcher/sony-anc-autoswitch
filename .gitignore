@@ -22,3 +22,7 @@ app/release/
 *.tmp
 *.swp
 *~
+# Signing
+keystore.properties
+*.jks
+*.keystore
