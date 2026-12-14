@@ -86,6 +86,13 @@ class NowPlayingMonitor(private val context: Context) {
         _state.value = NowPlayingState(access = hasAccess())
     }
 
+    fun skip(next: Boolean) {
+        val c = last ?: return
+        runCatching {
+            if (next) c.transportControls.skipToNext() else c.transportControls.skipToPrevious()
+        }
+    }
+
     fun togglePlayback() {
         val c = last ?: pick() ?: return
         runCatching {
@@ -140,6 +147,7 @@ class NowPlayingMonitor(private val context: Context) {
         val pkg = c.packageName
         pkg?.let(prefs::noteSeen)
         val art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val actions = c.playbackState?.actions ?: 0L
         val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
 
         val key = "$title|$artist|$album|${art?.let(System::identityHashCode)}"
@@ -147,7 +155,10 @@ class NowPlayingMonitor(private val context: Context) {
         val seed = ArtColors.fromSeed(album ?: title)
         _state.value = NowPlayingState(
             access = true,
-            track = NowPlaying(title, artist, album, pkg, pkg?.let(::appLabel), art, cached ?: seed, playing),
+            track = NowPlaying(title, artist, album, pkg, pkg?.let(::appLabel), art, cached ?: seed, playing,
+                canPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
+                canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
+            ),
         )
         if (cached == null && key != artKey) {
             artKey = key

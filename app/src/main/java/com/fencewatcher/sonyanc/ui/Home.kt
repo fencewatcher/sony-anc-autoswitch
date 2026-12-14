@@ -40,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -70,6 +72,7 @@ class HomeActions(
     val start: () -> Unit,
     val stop: () -> Unit,
     val requestMediaAccess: () -> Unit,
+    val skipPhoneTrack: (Boolean) -> Unit,
     val togglePhonePlayback: () -> Unit,
     val openPlayer: (String?) -> Unit,
     val openBattery: () -> Unit,
@@ -99,6 +102,9 @@ fun HomeScreen(
                 track = track,
                 mediaAccess = mediaAccess,
                 ignored = mediaAccess && sources.active && track?.packageName?.let { !sources.allows(it) } == true,
+                onSkip = { next ->
+                    if (track?.viaHeadset == true) api.skipHeadsetTrack(next) else actions.skipPhoneTrack(next)
+                },
                 onToggle = { if (track?.viaHeadset == true) api.toggleHeadsetPlayback() else actions.togglePhonePlayback() },
                 onOpenPlayer = { actions.openPlayer(track?.packageName) },
                 onRequestAccess = actions.requestMediaAccess,
@@ -204,6 +210,7 @@ private fun NowPlayingCard(
     track: NowPlaying?,
     mediaAccess: Boolean,
     ignored: Boolean,
+    onSkip: (Boolean) -> Unit,
     onToggle: () -> Unit,
     onOpenPlayer: () -> Unit,
     onRequestAccess: () -> Unit,
@@ -231,19 +238,29 @@ private fun NowPlayingCard(
                     t.viaHeadset -> "Via headphones"
                     else -> null
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Art(t.artwork, Modifier.size(104.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Column(Modifier.then(if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier)) {
-                            Txt((if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else ""), Type.label, Color.White.copy(0.55f), maxLines = 1)
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Art(t.artwork, Modifier.size(88.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Column(Modifier.then(if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier)) {
+                                Txt((if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else ""), Type.label, Color.White.copy(0.55f), maxLines = 1)
+                            }
+                            Txt(t.title, Type.title, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
+                            t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }
+                            t.album?.let { Txt(it, Type.caption, Color.White.copy(0.5f), maxLines = 1) }
                         }
-                        Txt(t.title, Type.title, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
-                        t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }
-                        t.album?.let { Txt(it, Type.caption, Color.White.copy(0.5f), maxLines = 1) }
                     }
-                    Spacer(Modifier.width(10.dp))
-                    PlayButton(t.isPlaying, onToggle)
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SkipButton(false, t.canPrevious, onSkip)
+                        PlayButton(t.isPlaying, onToggle)
+                        SkipButton(true, t.canNext, onSkip)
+                    }
                 }
             }
         }
@@ -286,9 +303,23 @@ private fun Art(bitmap: Bitmap?, modifier: Modifier) {
 }
 
 @Composable
+private fun SkipButton(next: Boolean, enabled: Boolean, onSkip: (Boolean) -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape)
+            .semantics { contentDescription = if (next) "Next track" else "Previous track" }
+            .tap(enabled) { onSkip(next) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (next) Glyph.Next else Glyph.Previous, Color.White.copy(if (enabled) 0.94f else 0.28f), 25.dp)
+    }
+}
+
+@Composable
 private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(50.dp).clip(CircleShape).background(Color.White).tap(onClick = onClick),
+        Modifier.size(50.dp).clip(CircleShape).background(Color.White)
+            .semantics { contentDescription = if (playing) "Pause" else "Play" }
+            .tap(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(playing, animationSpec = tween(160), label = "playpause") { p ->

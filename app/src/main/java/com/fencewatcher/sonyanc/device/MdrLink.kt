@@ -156,7 +156,7 @@ class MdrLink(
         log?.record('←', frame.table.name, frame.payload)
         _frames.tryEmit(frame)
         val w = waiter ?: return
-        if (w.request.table == frame.table && w.request.accepts(frame.command) && w.reply.complete(frame.payload)) {
+        if (w.request.matches(frame) && w.reply.complete(frame.payload)) {
             if (!w.acked) synchronized(seqLock) { sendSeq = sendSeq xor 1 } // legacy: no ACK seen
             w.delivered.complete(Unit)
         }

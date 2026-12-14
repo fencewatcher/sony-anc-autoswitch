@@ -46,7 +46,10 @@ private class FakeHeadset(
             if (first < 0) return -1
             b[off] = first.toByte()
             var n = 1
-            while (n < len) b[off + n++] = (toPhone.poll() ?: break).toByte()
+            while (n < len) {
+                val next = toPhone.poll() ?: break
+                b[off + n++] = next.toByte()
+            }
             return n
         }
     }
@@ -168,5 +171,48 @@ class MdrLinkTest {
         withTimeout(3000) { l.awaitClosed() }
         assertTrue(!l.isOpen)
         assertNull(l.request(Cmd.battery()))
+    }
+
+    @Test
+    fun `rapid chat edits preserve the other field without waiting for UI state`() = runBlocking {
+        var config = byteArrayOf(0, 1)
+        val h = FakeHeadset { f ->
+            if (f.command == 0xFC) config = f.payload.copyOfRange(2, 4)
+            byteArrayOf((f.command + 1).toByte(), 12) + config
+        }
+        val l = link(h)
+        val edits = SoundEdits()
+        launch { edits.chat(l, sensitivity = 2) }
+        launch { edits.chat(l, timeout = 3) }.join()
+        assertEquals(listOf(0xFA, 0xFC, 0xFA, 0xFC), h.received.map { it.command })
+        assertArrayEquals(byteArrayOf(2, 3), config)
+    }
+
+    @Test
+    fun `room edits preserve room on toggle and never guess an unknown size`() = runBlocking {
+        val rooms = listOf(2, 1, 4, 4, 99).iterator()
+        val h = FakeHeadset { f ->
+            if (f.command == 0xE6) byteArrayOf(0xE7.toByte(), 9, 0, rooms.next().toByte())
+            else byteArrayOf(0xE9.toByte()) + f.payload.copyOfRange(1, 4)
+        }
+        val l = link(h)
+        val edits = SoundEdits()
+        edits.bgm(l, false)
+        edits.bgm(l, true, 0)
+        edits.bgm(l, false)
+        edits.bgm(l, true, 2)
+        edits.bgm(l, false)
+        val writes = h.received.filter { it.command == 0xE8 }
+        assertEquals(3, writes.size)
+        assertArrayEquals(byteArrayOf(0xE8.toByte(), 9, 1, 2), writes[0].payload)
+        assertArrayEquals(byteArrayOf(0xE8.toByte(), 9, 0, 0), writes[1].payload)
+        assertArrayEquals(byteArrayOf(0xE8.toByte(), 9, 1, 4), writes[2].payload)
+    }
+
+    @Test
+    fun `invalid config never generates a SET`() = runBlocking {
+        val h = FakeHeadset { byteArrayOf(0xFB.toByte(), 12, 4, 1) }
+        SoundEdits().chat(link(h), timeout = 2)
+        assertEquals(listOf(0xFA), h.received.map { it.command })
     }
 }

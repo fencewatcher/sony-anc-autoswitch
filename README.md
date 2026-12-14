@@ -9,7 +9,21 @@ whatever is playing.
 The app speaks the reverse-engineered Sony **MDR v2** protocol over Bluetooth
 RFCOMM. It is XM6-only; an XM5 is refused by name.
 
-![version 4.2](https://img.shields.io/badge/version-4.2-blue)
+![version 4.3](https://img.shields.io/badge/version-4.3-blue)
+
+## New in 4.3.0
+
+**Sound → Headset controls** shows touch-panel and sidetone switches when
+the headset identifies those settings. **Codec → Link priority** offers
+experimental LE Audio on units that advertise low latency. Switching can
+disconnect Bluetooth and stop ANC automation until Classic Audio is restored.
+You may need to pair again. See the [recovery steps](XM6-RESEARCH.md#test-on-a-headset).
+
+The player adds previous and next for the phone or the active headset source.
+Under **Sound**, adjust Speak-to-Chat sensitivity and timeout, switch call
+gestures on or off, and choose a background music room size. Options depend
+on headset readback. The new MDR commands still need hardware verification.
+See [evidence and the XM6 test checklist](XM6-RESEARCH.md).
 
 ## What it does
 
@@ -161,12 +175,13 @@ it into waiting until the next real connection.
 
 ## Verification status
 
-- **Unit tests (65):** framing, every payload decoder against the captured
+- **Unit tests (78):** framing, every payload decoder against the captured
   frames from earlier hardware sessions, the link against a fake headset
   (alternating sequence, same-sequence retransmit, ACK handling, ACK-less
   fallback, table mismatch, close), rules, battery estimator, cover colours.
-- **Emulator:** every screen, the demo headset's interactions and a release
-  build with R8 were run on an Android 14 emulator.
+- **Emulator:** the 4.3.0 debug demo controls and signed release upgrade from
+  4.2.0 were exercised on Android 14. Hardware checks remain open for all
+  [new XM6 commands](XM6-RESEARCH.md).
 - **Not yet run on a real XM6:** the ACK-driven sequence handling, the new
   presence check, the UUID selection and the `F5 00` wear notification. The
   link keeps the old behaviour when it sees no ACKs, but this is the first thing

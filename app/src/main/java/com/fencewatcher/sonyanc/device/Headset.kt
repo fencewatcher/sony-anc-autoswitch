@@ -18,6 +18,10 @@ import com.fencewatcher.sonyanc.data.BatterySample
 import com.fencewatcher.sonyanc.data.PlaybackWatcher
 import com.fencewatcher.sonyanc.data.SourceFilter
 import com.fencewatcher.sonyanc.data.Prefs
+import com.fencewatcher.sonyanc.protocol.PanelOption
+import com.fencewatcher.sonyanc.protocol.PanelSwitch
+import com.fencewatcher.sonyanc.protocol.LinkPriority
+import com.fencewatcher.sonyanc.protocol.Xm6
 import com.fencewatcher.sonyanc.protocol.Cmd
 import com.fencewatcher.sonyanc.protocol.Decode
 import com.fencewatcher.sonyanc.protocol.DeviceEvent
@@ -78,11 +82,18 @@ interface HeadsetApi {
     fun setEqPreset(id: Int)
     fun setEqBands(profile: Int, bands: IntArray)
 
+    fun setSpeakSensitivity(value: Int)
+    fun setSpeakTimeout(value: Int)
+    fun setHeadGestures(on: Boolean)
+    fun setBgmRoom(room: Int)
+    fun skipHeadsetTrack(next: Boolean)
     fun setSpeakToChat(on: Boolean)
     fun setPauseOnRemoval(on: Boolean)
     fun setDsee(on: Boolean)
     fun setBgm(on: Boolean)
     fun setUpmix(on: Boolean)
+    fun setPanel(option: PanelOption, on: Boolean)
+    fun setPriority(mode: LinkPriority)
     fun setSoundQuality(on: Boolean)
     fun setAutoPower(value: Int)
     fun setVoiceGuidance(value: Int)
@@ -146,6 +157,7 @@ class Headset(
     @Volatile private var sourceFilter: SourceFilter = prefs.sourceFilter
     private var activity: ActivityDetector? = null
 
+    private val soundEdits = SoundEdits()
     private val refreshLock = Mutex()
     private val automationLock = Mutex()
     private val latestJobs = HashMap<String, Job>()
@@ -361,9 +373,11 @@ class Headset(
         launch {
             delay(150)
             l.request(Cmd.protocolInfo(), 1)
-            l.request(Cmd.supportFunctions(), 1)
+            val functions = l.request(Cmd.supportFunctions(), 1)?.let(Xm6::functions).orEmpty()
             refreshEverything(l)
             runAutomation(Trigger.DEVICE_CONNECTED)
+            // Optional probes come after connect routines and never run in the poll loop.
+            probeOptions(l, functions)
             pollLoop(l)
         }
         l.awaitClosed()
@@ -372,6 +386,28 @@ class Headset(
         playbackSupported = false
         _state.update { it.withoutLinkReadouts() }
         frameLog.note("link closed")
+    }
+
+    private suspend fun probeOptions(l: MdrLink, functions: Set<Int>) {
+        if (Xm6.DUAL_AUDIO in functions) {
+            val modes = l.request(Cmd.priorityCapability(), 1)?.let(Xm6::priorities).orEmpty()
+            if (link !== l) return
+            _state.update { it.copy(priorities = modes) }
+            l.request(Cmd.priorityGet(), 1)
+        }
+        val identified = functions.filter { it in Xm6.slots }.mapNotNull { slot ->
+            val bytes = l.request(Cmd.panelCapability(slot), 1) ?: return@mapNotNull null
+            Xm6.option(bytes, slot)?.let { it to PanelSwitch(slot) }
+        }
+        // Never pick between duplicate titles. Status and value arrive independently.
+        val panels = identified.filter { pair -> identified.count { it.first == pair.first } == 1 }.toMap()
+        if (link !== l) return
+        _state.update { it.copy(panels = panels) }
+        for (panel in panels.values) {
+            l.request(Cmd.panelStatus(panel.slot), 1)
+            l.request(Cmd.panelGet(panel.slot), 1)
+        }
+        if (l.request(Cmd.gestureStatus(), 1) != null) l.request(Cmd.gestureGet(), 1)
     }
 
     private suspend fun refreshEverything(l: MdrLink) {
@@ -479,16 +515,6 @@ class Headset(
         }
     }
 
-    /**
-     * SET and, if the reply did not carry the new value in a shape we decode,
-     * read it back. Replies that do decode already updated the state.
-     */
-    private suspend fun set(l: MdrLink, request: Request, verify: Request?, attempts: Int = 1) {
-        val reply = l.request(request, attempts)
-        val decoded = reply != null && Decode.frame(Frame(request.table, 0, reply)) != null
-        if (!decoded && verify != null) l.request(verify, 1)
-    }
-
     private fun baseNoise(): NoiseState = _state.value.noise ?: prefs.noise(_state.value.address)
 
     private suspend fun sendNoise(l: MdrLink, s: NoiseState) {
@@ -537,35 +563,92 @@ class Headset(
     override fun setSpeakToChat(on: Boolean) = flag(DeviceEvent.SpeakToChat(on), Cmd.speakToChatSet(on), Cmd.speakToChatGet())
     override fun setPauseOnRemoval(on: Boolean) = flag(DeviceEvent.PauseOnRemoval(on), Cmd.pauseOnRemovalSet(on), Cmd.pauseOnRemovalGet())
     override fun setDsee(on: Boolean) = flag(DeviceEvent.Dsee(on), Cmd.dseeSet(on), Cmd.dseeGet())
-    override fun setBgm(on: Boolean) = flag(DeviceEvent.Bgm(on), Cmd.bgmSet(on), Cmd.bgmGet())
+    override fun setHeadGestures(on: Boolean) = withLink { l ->
+        val h = _state.value
+        if (h.gestureAvailable == true && h.headGestures != null && h.headGestures != on) {
+            l.setAndVerify(Cmd.gestureSet(on), Cmd.gestureGet())
+        }
+    }
+
+    override fun setSpeakSensitivity(value: Int) = editChat(sensitivity = value)
+    override fun setSpeakTimeout(value: Int) = editChat(timeout = value)
+
+    private fun editChat(sensitivity: Int? = null, timeout: Int? = null) = withLink { l ->
+        if (_state.value.speakToChat == true) {
+            soundEdits.chat(l, sensitivity, timeout)
+        }
+    }
+
+    override fun setBgm(on: Boolean) = withLink { soundEdits.bgm(it, on) }
+    override fun setBgmRoom(room: Int) = withLink { soundEdits.bgm(it, true, room) }
+
     override fun setUpmix(on: Boolean) = flag(DeviceEvent.Upmix(on), Cmd.upmixSet(on), Cmd.upmixGet())
-    override fun setSoundQuality(on: Boolean) =
-        flag(DeviceEvent.SoundQualityPriority(on), Cmd.connectionModeSet(on), Cmd.connectionModeGet())
+    override fun setPanel(option: PanelOption, on: Boolean) = withLink { l ->
+        val panel = _state.value.panels[option] ?: return@withLink
+        if (panel.available != true || panel.on == null || panel.on == on) return@withLink
+        val slot = panel.slot
+        val title = l.request(Cmd.panelCapability(slot), 1) ?: return@withLink
+        if (Xm6.option(title, slot) != option) return@withLink
+        val status = l.request(Cmd.panelStatus(slot), 1) ?: return@withLink
+        if (Xm6.event(status) != DeviceEvent.PanelStatus(slot, true)) return@withLink
+        l.setAndVerify(Cmd.panelSet(slot, on), Cmd.panelGet(slot))
+    }
+
+    private val priorityLock = Mutex()
+
+    override fun setPriority(mode: LinkPriority) = withLink { l ->
+        if (!priorityLock.tryLock()) return@withLink
+        try {
+            val h = _state.value
+            if (!h.canSetPriority(mode)) return@withLink
+            _state.update { it.copy(priorityBusy = true) }
+            val status = l.request(Cmd.leAudioGet(), 1)?.let(Xm6::event)
+            if (status !is DeviceEvent.LinkAvailability || !status.enabled) return@withLink
+            val current = l.request(Cmd.priorityGet(), 1)?.let(Xm6::event)
+            if (current != DeviceEvent.Priority(h.priority ?: return@withLink)) return@withLink
+            // A transport change can close RFCOMM. Never replay it after reconnect.
+            l.request(Cmd.prioritySet(mode), 1)
+            if (l.isOpen) l.request(Cmd.priorityGet(), 1)
+            if (l.isOpen) l.request(Cmd.codecGet(), 1)
+        } finally {
+            if (link === l) _state.update { it.copy(priorityBusy = false) }
+            priorityLock.unlock()
+        }
+    }
+
+    override fun setSoundQuality(on: Boolean) {
+        if (_state.value.priority == null) {
+            flag(DeviceEvent.SoundQualityPriority(on), Cmd.connectionModeSet(on), Cmd.connectionModeGet())
+        }
+    }
 
     private fun flag(optimistic: DeviceEvent, set: Request, get: Request) {
         _state.update { it.reduce(optimistic) }
-        withLink { set(it, set, get) }
+        withLink { it.setAndVerify(set, get) }
     }
 
     override fun setAutoPower(value: Int) {
         _state.update { it.copy(autoPower = value) }
-        withLink { set(it, Cmd.autoPowerSet(value), Cmd.autoPowerGet()) }
+        withLink { it.setAndVerify(Cmd.autoPowerSet(value), Cmd.autoPowerGet()) }
     }
 
     override fun setVoiceGuidance(value: Int) {
         _state.update { it.copy(voiceGuidance = value) }
-        latest("voice") { set(it, Cmd.voiceSet(value), Cmd.voiceGet(), attempts = 2) }
+        latest("voice") { it.setAndVerify(Cmd.voiceSet(value), Cmd.voiceGet(), attempts = 2) }
     }
 
     override fun setQuickAccess(slot: Int, value: Int) {
         val current = _state.value.quickAccess.functions ?: intArrayOf(Cmd.QA_NONE, Cmd.QA_NONE)
         // Whole-array write: unknown values in the readback are carried through, never replaced.
         val next = current.copyOf(maxOf(2, current.size)).also { it[slot] = value }
-        withLink { set(it, Cmd.quickAccessSet(next), Cmd.quickAccessGet()) }
+        withLink { it.setAndVerify(Cmd.quickAccessSet(next), Cmd.quickAccessGet()) }
     }
 
     override fun refreshAll() {
-        withLink { refreshEverything(it) }
+        withLink {
+            refreshEverything(it)
+            it.request(Cmd.supportFunctions(), 1)?.let { bytes -> probeOptions(it, Xm6.functions(bytes)) }
+        }
     }
 
     override fun refreshBattery() {
@@ -612,6 +695,13 @@ class Headset(
             delay(250)
             it.close()
         }
+    }
+
+    override fun skipHeadsetTrack(next: Boolean) = withLink { l ->
+        // Never retry a relative action. A track change need not change PLAY status.
+        l.request(Cmd.playbackControl(if (next) Cmd.TRACK_UP else Cmd.TRACK_DOWN), 1)
+        delay(250)
+        l.request(Cmd.trackGet(), 1)
     }
 
     override fun toggleHeadsetPlayback() {
@@ -665,16 +755,16 @@ class Headset(
                 delay(120)
                 l.request(Cmd.eqGet(), 1)
             }
-            ActionType.SET_SPEAK_TO_CHAT -> set(l, Cmd.speakToChatSet(a.value != 0), Cmd.speakToChatGet())
-            ActionType.SET_PAUSE_TAKEN_OFF -> set(l, Cmd.pauseOnRemovalSet(a.value != 0), Cmd.pauseOnRemovalGet())
-            ActionType.SET_DSEE -> set(l, Cmd.dseeSet(a.value != 0), Cmd.dseeGet())
-            ActionType.SET_BGM -> set(l, Cmd.bgmSet(a.value != 0), Cmd.bgmGet())
-            ActionType.SET_UPMIX -> set(l, Cmd.upmixSet(a.value != 0), Cmd.upmixGet())
+            ActionType.SET_SPEAK_TO_CHAT -> l.setAndVerify(Cmd.speakToChatSet(a.value != 0), Cmd.speakToChatGet())
+            ActionType.SET_PAUSE_TAKEN_OFF -> l.setAndVerify(Cmd.pauseOnRemovalSet(a.value != 0), Cmd.pauseOnRemovalGet())
+            ActionType.SET_DSEE -> l.setAndVerify(Cmd.dseeSet(a.value != 0), Cmd.dseeGet())
+            ActionType.SET_BGM -> soundEdits.bgm(l, a.value != 0)
+            ActionType.SET_UPMIX -> l.setAndVerify(Cmd.upmixSet(a.value != 0), Cmd.upmixGet())
             ActionType.SET_AUTO_POWER -> {
                 val v = if (a.power == AutoPowerMode.NEVER) Cmd.AUTO_POWER_NEVER else Cmd.AUTO_POWER_TAKEN_OFF
-                set(l, Cmd.autoPowerSet(v), Cmd.autoPowerGet())
+                l.setAndVerify(Cmd.autoPowerSet(v), Cmd.autoPowerGet())
             }
-            ActionType.SET_VOICE_GUIDANCE -> set(l, Cmd.voiceSet(a.value), Cmd.voiceGet(), attempts = 2)
+            ActionType.SET_VOICE_GUIDANCE -> l.setAndVerify(Cmd.voiceSet(a.value), Cmd.voiceGet(), attempts = 2)
         }
     }
 

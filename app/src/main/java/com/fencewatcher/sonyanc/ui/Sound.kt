@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
+import com.fencewatcher.sonyanc.protocol.PanelOption
 import com.fencewatcher.sonyanc.protocol.Cmd
 import com.fencewatcher.sonyanc.protocol.Codecs
 import com.fencewatcher.sonyanc.protocol.EqPresets
@@ -46,7 +47,32 @@ fun SoundScreen(h: HeadsetState, api: HeadsetApi, contentPadding: PaddingValues)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Txt("Sound", Type.headline, modifier = Modifier.padding(start = 6.dp, top = 6.dp)) }
         item { EqualizerCard(h, api) }
+        if (h.panels.values.any { it.on != null && it.available != null }) item {
+            Panel {
+                Txt("HEADSET CONTROLS", Type.label, Ink.Text3)
+                Spacer(Modifier.height(4.dp))
+                var first = true
+                for (option in PanelOption.entries) {
+                    val panel = h.panels[option] ?: continue
+                    if (panel.on == null || panel.available == null) continue
+                    if (!first) Divider()
+                    first = false
+                    val touch = option == PanelOption.TOUCH
+                    ToggleRow(
+                        if (touch) "Touch panel" else "Sidetone",
+                        panel.on, { api.setPanel(option, it) },
+                        when {
+                            !panel.available -> "Unavailable in the current mode"
+                            touch -> "Tap and swipe on the right earcup"
+                            else -> "Hear your own voice during calls"
+                        },
+                        h.isConnected && panel.available,
+                    )
+                }
+            }
+        }
         item { AudioCard(h, api) }
+        item { ConversationCard(h, api) }
         item { WearingCard(h, api) }
     }
 }
@@ -165,9 +191,49 @@ private fun AudioCard(h: HeadsetState, api: HeadsetApi) {
             enabled = on,
         )
         Divider()
-        ToggleRow("Background music", h.bgm, api::setBgm, "Room-style playback for focus", on)
+        val knownRoom = h.bgmRoom != null && h.bgmRoom in 0..2
+        val canToggle = knownRoom || h.bgmRoom == 4
+        ToggleRow("Background music", h.bgm, api::setBgm,
+            if (canToggle || h.bgm == null) "Room-style playback for focus" else "Unknown room setting",
+            on && canToggle)
+        if (h.bgm == true && knownRoom) {
+            ChoiceRow("Room size", listOf("Small", "Medium", "Large"), h.bgmRoom, on, api::setBgmRoom)
+        }
         Divider()
         ToggleRow("Upmix for cinema", h.upmix, api::setUpmix, "Virtual surround for films", on)
+    }
+}
+
+@Composable
+private fun ChoiceRow(title: String, labels: List<String>, value: Int, enabled: Boolean, select: (Int) -> Unit) {
+    Txt(title, Type.bodyMedium)
+    Spacer(Modifier.height(9.dp))
+    Segmented(labels.indices.toList(), value, { if (it != value) select(it) }, enabled = enabled) { i, selected ->
+        SegLabel(labels[i], selected)
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ConversationCard(h: HeadsetState, api: HeadsetApi) {
+    Panel {
+        Txt("CONVERSATION", Type.label, Ink.Text3)
+        Spacer(Modifier.height(4.dp))
+        ToggleRow("Speak-to-chat", h.speakToChat, api::setSpeakToChat, "Pause music and let voices in when you speak", h.isConnected)
+        if (h.speakToChat == true && h.speakSensitivity != null && h.speakTimeout != null) {
+            ChoiceRow("Voice detection", listOf("Auto", "High", "Low"), h.speakSensitivity, h.isConnected, api::setSpeakSensitivity)
+            ChoiceRow("Resume after silence", listOf("Short", "Mid", "Long", "Off"), h.speakTimeout, h.isConnected, api::setSpeakTimeout)
+            if (h.speakTimeout == 3) {
+                Txt("End the conversation manually to resume music.", Type.caption, Ink.Text3)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+        if (h.headGestures != null && h.gestureAvailable != null) {
+            Divider()
+            ToggleRow("Head gestures", h.headGestures, api::setHeadGestures,
+                if (h.gestureAvailable) "Nod to answer. Shake to decline." else "Unavailable in the current mode",
+                h.isConnected && h.gestureAvailable)
+        }
     }
 }
 
@@ -180,8 +246,6 @@ private fun WearingCard(h: HeadsetState, api: HeadsetApi) {
         Txt("WEARING & VOICE", Type.label, Ink.Text3)
         Spacer(Modifier.height(4.dp))
         ToggleRow("Pause when taken off", h.pauseOnRemoval, api::setPauseOnRemoval, "Pauses music when you remove them", on)
-        Divider()
-        ToggleRow("Speak-to-chat", h.speakToChat, api::setSpeakToChat, "Pauses music and lets voices in while you talk", on)
         Divider()
         Spacer(Modifier.height(14.dp))
         var drag by remember { mutableStateOf<Float?>(null) }

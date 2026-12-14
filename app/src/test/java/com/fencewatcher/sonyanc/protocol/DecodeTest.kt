@@ -107,7 +107,7 @@ class DecodeTest {
     @Test
     fun `dsee is a plain flag, bgm and upmix are inverted`() {
         assertEquals(DeviceEvent.Dsee(true), decode(Table.T1, "e7 01 01"))
-        assertEquals(DeviceEvent.Bgm(true), decode(Table.T1, "e9 09 00 04"))
+        assertEquals(DeviceEvent.Bgm(true, 4), decode(Table.T1, "e9 09 00 04"))
         assertEquals(DeviceEvent.Upmix(false), decode(Table.T1, "e7 04 01"))
         assertEquals(DeviceEvent.SoundQualityPriority(true), decode(Table.T1, "e7 02 00"))
     }
@@ -196,5 +196,52 @@ class DecodeTest {
     fun `mac-addressed commands refuse a malformed address`() {
         assertNull(Cmd.switchTo("not a mac"))
         assertEquals(19, Cmd.switchTo("AA:BB:CC:DD:EE:FF")!!.payload.size)
+    }
+
+    @Test
+    fun `gesture availability and preference are independent of wear hints`() {
+        assertArrayEquals(hex("f2 0f"), Cmd.gestureStatus().payload)
+        assertArrayEquals(hex("f6 0f"), Cmd.gestureGet().payload)
+        assertArrayEquals(hex("f8 0f 00"), Cmd.gestureSet(true).payload)
+        assertArrayEquals(hex("f8 0f 01"), Cmd.gestureSet(false).payload)
+        assertEquals(DeviceEvent.GestureAvailable(true), decode(Table.T1, "f3 0f 00"))
+        assertEquals(DeviceEvent.GestureAvailable(false), decode(Table.T1, "f5 0f 01"))
+        assertEquals(DeviceEvent.HeadGestures(false), decode(Table.T1, "f7 0f 01"))
+        assertEquals(DeviceEvent.HeadGestures(true), decode(Table.T1, "f9 0f 00"))
+        assertEquals(DeviceEvent.WearHint, decode(Table.T1, "f5 10 00"))
+        for (bad in listOf("f7 0f", "f9 0f 02", "f3 0f 00 01", "fb 0c 01", "fd 0c 01 04", "fb 0c ff 03")) {
+            assertNull(decode(Table.T1, bad))
+        }
+        for (payload in listOf("f7 0f 00", "f5 0f 01", "fb 0c 00 01", "e7 09 00 02")) {
+            assertNull(decode(Table.T2, payload))
+        }
+    }
+
+    @Test
+    fun `paired settings and track actions use table one wire values`() {
+        assertArrayEquals(hex("fc 0c 02 03"), Cmd.speakToChatConfigSet(2, 3).payload)
+        assertEquals(DeviceEvent.SpeakToChatConfig(2, 3), decode(Table.T1, "fd 0c 02 03"))
+        assertEquals(DeviceEvent.Bgm(false, 0), decode(Table.T1, "e7 09 01 00"))
+        assertArrayEquals(hex("a4 01 01 02"), Cmd.playbackControl(Cmd.TRACK_UP).payload)
+        assertArrayEquals(hex("a4 01 01 03"), Cmd.playbackControl(Cmd.TRACK_DOWN).payload)
+        val set = Cmd.gestureSet(true)
+        assertFalse(set.matches(Frame(Table.T1, 0, hex("f9 0c 00"))))
+        assertFalse(set.matches(Frame(Table.T2, 0, hex("f9 0f 00"))))
+        assertTrue(set.matches(Frame(Table.T1, 0, hex("f9 0f 00"))))
+    }
+
+    @Test
+    fun `disconnect clears compound settings and gesture state`() {
+        val live = com.fencewatcher.sonyanc.device.HeadsetState()
+            .reduce(DeviceEvent.SpeakToChatConfig(1, 3)).reduce(DeviceEvent.Bgm(true, 2))
+            .reduce(DeviceEvent.GestureAvailable(true)).reduce(DeviceEvent.HeadGestures(false))
+        assertEquals(2, live.bgmRoom)
+        assertEquals(false, live.headGestures)
+        val offline = live.withoutLinkReadouts()
+        assertNull(offline.speakTimeout)
+        assertNull(offline.speakSensitivity)
+        assertNull(offline.bgmRoom)
+        assertNull(offline.gestureAvailable)
+        assertNull(offline.headGestures)
     }
 }

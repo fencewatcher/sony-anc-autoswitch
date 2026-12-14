@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.animateFloat
@@ -150,7 +151,7 @@ fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = tru
     ) {
         Box(
             Modifier
-                .offset(x = 3.dp + 21.dp * t, y = 3.dp)
+                .offset { IntOffset((3.dp + 21.dp * t).roundToPx(), 3.dp.roundToPx()) }
                 .size(25.dp)
                 .shadow(2.dp, CircleShape)
                 .clip(CircleShape)
@@ -189,7 +190,7 @@ fun <T> Segmented(
         val thumbAlpha by animateFloatAsState(if (index >= 0) 1f else 0f, tween(200), label = "thumbAlpha")
         Box(
             Modifier
-                .offset(x = x)
+                .offset { IntOffset(x.roundToPx(), 0) }
                 .width(seg)
                 .fillMaxSize()
                 .graphicsLayer { alpha = thumbAlpha }

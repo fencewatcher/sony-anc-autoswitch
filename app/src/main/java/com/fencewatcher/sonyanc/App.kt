@@ -22,6 +22,8 @@ class App : Application() {
     var playingOverride: kotlinx.coroutines.flow.StateFlow<com.fencewatcher.sonyanc.data.NowPlayingState>? = null
         internal set
 
+    internal var demoTransport: ((Int) -> Unit)? = null
+
     val playing get() = playingOverride ?: nowPlaying.state
 
     override fun onCreate() {

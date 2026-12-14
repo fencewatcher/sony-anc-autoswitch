@@ -25,7 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,8 +47,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppIcon(pkg: String, size: Dp = 36.dp) {
     val context = LocalContext.current
-    val bitmap by produceState(InstalledApps.icon(context, pkg), pkg) {
-        if (value == null) value = withContext(Dispatchers.IO) { InstalledApps.icon(context, pkg) }
+    var bitmap by remember(context, pkg) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(context, pkg) {
+        bitmap = withContext(Dispatchers.IO) { InstalledApps.icon(context, pkg) }
     }
     val shape = RoundedCornerShape(size / 4)
     val b = bitmap
@@ -133,8 +134,9 @@ fun AppPickerPage(
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
-    val apps by produceState<List<AppEntry>?>(null, seen) {
-        value = withContext(Dispatchers.Default) { InstalledApps.load(context, seen, filter.packages) }
+    var apps by remember(context, seen) { mutableStateOf<List<AppEntry>?>(null) }
+    LaunchedEffect(context, seen) {
+        apps = withContext(Dispatchers.Default) { InstalledApps.load(context, seen, filter.packages) }
     }
     var query by remember { mutableStateOf("") }
     val shown = apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }

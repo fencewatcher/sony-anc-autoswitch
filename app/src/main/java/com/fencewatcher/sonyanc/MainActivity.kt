@@ -165,7 +165,8 @@ class MainActivity : ComponentActivity() {
                     requestMediaAccess = {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
-                    togglePhonePlayback = { app.nowPlaying.togglePlayback() },
+                    togglePhonePlayback = { app.demoTransport?.invoke(0) ?: app.nowPlaying.togglePlayback() },
+                    skipPhoneTrack = { next -> app.demoTransport?.invoke(if (next) 1 else -1) ?: app.nowPlaying.skip(next) },
                     openPlayer = { pkg ->
                         pkg?.let { packageManager.getLaunchIntentForPackage(it) }?.let { startActivity(it) }
                     },

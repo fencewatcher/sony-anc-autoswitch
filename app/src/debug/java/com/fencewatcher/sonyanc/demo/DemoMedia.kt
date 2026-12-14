@@ -25,6 +25,13 @@ class DemoMedia {
     private val _state = MutableStateFlow(NowPlayingState(access = true, track = build(0)))
     val state: StateFlow<NowPlayingState> = _state
 
+    fun transport(step: Int) {
+        val track = _state.value.track ?: return
+        val index = specs.indexOfFirst { it.title == track.title }
+        if (step == 0) _state.value = _state.value.copy(track = track.copy(isPlaying = !track.isPlaying))
+        else select((index + step + specs.size) % specs.size)
+    }
+
     fun select(i: Int) {
         _state.value = if (i < 0) NowPlayingState(access = true, track = null) else NowPlayingState(access = true, track = build(i % specs.size))
     }
@@ -43,7 +50,7 @@ class DemoMedia {
         c.drawCircle(120f, 300f, 120f, p)
         return NowPlaying(
             title = s.title, artist = s.artist, album = s.album, packageName = s.pkg, appLabel = s.app,
-            artwork = bmp, colors = ArtColors.from(bmp) ?: ArtColors.Idle, isPlaying = true,
+            artwork = bmp, colors = ArtColors.from(bmp) ?: ArtColors.Idle, isPlaying = true, canPrevious = true, canNext = true,
         )
     }
 }

@@ -17,6 +17,17 @@ class Request(
 
     fun accepts(command: Int) = command == expected || (alternates != 0 && command == alternates)
 
+    // Distinct settings share reply opcodes. An unrelated notification still goes to the UI.
+    fun matches(frame: Frame): Boolean {
+        if (table != frame.table || !accepts(frame.command)) return false
+        return when (command) {
+            0xF2, 0xF6, 0xF8, 0xFA, 0xFC, 0xE0, 0xE2, 0xE6, 0xE8, 0xA4,
+            0xD0, 0xD2, 0xD6, 0xD8 ->
+                payload.size > 1 && frame.payload.getOrNull(1) == payload[1]
+            else -> true
+        }
+    }
+
     init {
         require(payload.isNotEmpty())
     }
@@ -63,6 +74,7 @@ object Cmd {
     const val TYPE_PAUSE_ON_REMOVAL = 0x01
     const val TYPE_SPEAK_TO_CHAT = 0x0C
     const val TYPE_QUICK_ACCESS = 0x0D
+    const val TYPE_HEAD_GESTURE_SWITCH = 0x0F
     const val TYPE_HEAD_GESTURE = 0x10
     const val TYPE_WEAR = 0x00
     const val TYPE_CODEC = 0x02
@@ -79,6 +91,8 @@ object Cmd {
 
     const val PLAYBACK_TYPE = 0x01
     const val PLAYBACK_PAUSE = 0x01
+    const val TRACK_UP = 0x02
+    const val TRACK_DOWN = 0x03
     const val PLAYBACK_PLAY = 0x07
 
     const val EQ_BANDS = 10
@@ -114,6 +128,19 @@ object Cmd {
     // ---- Connect ----
     fun protocolInfo() = r(0x00, 0x00)
     fun supportFunctions() = r(0x06, 0x00)
+
+    fun panelCapability(slot: Int) = r(0xD0, slot, 1) // English
+    fun panelStatus(slot: Int) = r(0xD2, slot)
+    fun panelGet(slot: Int) = r(0xD6, slot)
+    fun panelSet(slot: Int, on: Boolean): Request {
+        require(slot in Xm6.slots)
+        return r(0xD8, slot, 0, inv(on))
+    }
+
+    fun priorityCapability() = r(0xE0, TYPE_LE_AUDIO)
+    fun priorityGet() = r(AUDIO_GET_PARAM, TYPE_LE_AUDIO)
+    // connectionmode.h.j passes true to gn0.c1, which encodes ENABLE after PriorMode.
+    fun prioritySet(mode: LinkPriority) = r(AUDIO_SET_PARAM, TYPE_LE_AUDIO, mode.code, 0)
 
     // ---- Power ----
     fun battery() = r(POWER_GET_STATUS, TYPE_BATTERY)
@@ -152,8 +179,13 @@ object Cmd {
     fun speakToChatGet() = r(SYS_GET_PARAM, TYPE_SPEAK_TO_CHAT)
     fun speakToChatSet(on: Boolean) = r(SYS_SET_PARAM, TYPE_SPEAK_TO_CHAT, inv(on), 0x01)
     fun speakToChatConfigGet() = r(SYS_GET_EXT, TYPE_SPEAK_TO_CHAT)
-    fun speakToChatConfigSet(sensitivity: Int, timeout: Int) =
-        r(SYS_SET_EXT, TYPE_SPEAK_TO_CHAT, sensitivity, timeout)
+    fun speakToChatConfigSet(sensitivity: Int, timeout: Int): Request {
+        require(sensitivity in 0..2 && timeout in 0..3)
+        return r(SYS_SET_EXT, TYPE_SPEAK_TO_CHAT, sensitivity, timeout)
+    }
+    fun gestureStatus() = r(SYS_GET_STATUS, TYPE_HEAD_GESTURE_SWITCH)
+    fun gestureGet() = r(SYS_GET_PARAM, TYPE_HEAD_GESTURE_SWITCH)
+    fun gestureSet(on: Boolean) = r(SYS_SET_PARAM, TYPE_HEAD_GESTURE_SWITCH, inv(on))
     fun pauseOnRemovalGet() = r(SYS_GET_PARAM, TYPE_PAUSE_ON_REMOVAL)
     fun pauseOnRemovalSet(on: Boolean) = r(SYS_SET_PARAM, TYPE_PAUSE_ON_REMOVAL, inv(on))
     fun wearGet() = r(SYS_GET_STATUS, TYPE_WEAR, table = Table.T2)
@@ -170,7 +202,12 @@ object Cmd {
     fun dseeGet() = r(AUDIO_GET_PARAM, TYPE_DSEE)
     fun dseeSet(on: Boolean) = r(AUDIO_SET_PARAM, TYPE_DSEE, flag(on))
     fun bgmGet() = r(AUDIO_GET_PARAM, TYPE_BGM)
-    fun bgmSet(on: Boolean, room: Int = 0x04) = r(AUDIO_SET_PARAM, TYPE_BGM, inv(on), room)
+    // Retain the old toggle payload only for units that actually report 04.
+    fun legacyBgmToggle(on: Boolean) = r(AUDIO_SET_PARAM, TYPE_BGM, inv(on), 0x04)
+    fun bgmSet(on: Boolean, room: Int): Request {
+        require(room in 0..2)
+        return r(AUDIO_SET_PARAM, TYPE_BGM, inv(on), room)
+    }
     fun upmixGet() = r(AUDIO_GET_PARAM, TYPE_UPMIX)
     fun upmixSet(on: Boolean) = r(AUDIO_SET_PARAM, TYPE_UPMIX, inv(on))
     fun connectionModeGet() = r(AUDIO_GET_PARAM, TYPE_CONNECTION_MODE)

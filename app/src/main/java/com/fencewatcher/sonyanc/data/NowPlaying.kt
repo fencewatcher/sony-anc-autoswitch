@@ -16,6 +16,8 @@ data class NowPlaying(
     val isPlaying: Boolean,
     /** Playback control goes to the headset (the active source is not this phone). */
     val viaHeadset: Boolean = false,
+    val canPrevious: Boolean = false,
+    val canNext: Boolean = false,
 )
 
 data class NowPlayingState(val access: Boolean, val track: NowPlaying? = null)
@@ -49,6 +51,8 @@ object NowPlayingMerge {
                 else -> phone?.isPlaying ?: false
             },
             viaHeadset = match == null,
+            canPrevious = match?.canPrevious ?: true,
+            canNext = match?.canNext ?: true,
         )
     }
 }

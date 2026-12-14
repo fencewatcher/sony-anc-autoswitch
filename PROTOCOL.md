@@ -4,8 +4,9 @@ Byte-level notes for the **WH-1000XM6**, as implemented in `protocol/` and
 verified against captures where possible. Sources, in order of trust:
 
 1. **Frames exchanged with a real XM6** (the debug log of this app).
-2. **The decompiled Sony | Sound Connect app v13.2.2** (class names are cited where they are used below).
-3. Published open-source headers (`libmdr`, Gadgetbridge) — used only as a hint.
+2. [Sound Connect 13.3.1 DEX analysis and unverified additions](XM6-RESEARCH.md).
+3. **The decompiled Sony | Sound Connect app v13.2.2** (class names are cited where they are used below).
+4. Published open-source headers (`libmdr`, Gadgetbridge) — used only as a hint.
 
 A field name in a header is not evidence about this model. Two field positions
 have already been wrong on the XM6 and were caught by reading frames off the
@@ -52,12 +53,12 @@ The same command byte means different things per table. A wrong table is
 | `0x70`–`0x79` | SENSE | party mode |
 | `0x86`–`0x89` | OPT | — |
 | `0xA0`–`0xA9` | play / volume | — |
-| `0xD6`–`0xD9` | general setting | — |
+| `0xD0`–`0xD9` | general setting | — |
 | `0xE2`–`0xE9` | **audio** | — |
 | `0xF2`–`0xF9` | **system** | system (same bytes, different types) |
 | `0xFA`–`0xFD` | system extended | system extended |
 
-Type bytes are disjoint between the tables. T1 type `0x00` is not a wear query;
+Each table has its own subtype namespace. T1 type `0x00` is not a wear query;
 T2 `0xF2 00` is.
 
 ## 3. Stop-and-wait and reply matching
@@ -77,7 +78,8 @@ Every request/reply pair satisfies **reply = request + 1**:
 SET commands are acknowledged with a NTFY under the next command byte, so the
 same rule applies. Matching additionally checks the table, because the tables
 share command bytes. An unsolicited notification can therefore not satisfy a
-pending request on the other table.
+pending request on the other table. System status GET, system and audio parameter
+requests, extended system parameters and playback control also check subtype.
 
 ## 4. Noise control / ambient — T1, subtype `0x19`
 
@@ -171,7 +173,8 @@ charging flag outside 0–2 is not a battery reading.
 | `0x01` | pause when taken off | inverted (`0x00` = on) |
 | `0x0C` | speak-to-chat | inverted |
 | `0x0D` | Quick Access | `0x00` = enabled |
-| `0x10` | head-gesture notify (T1) | fires on don/doff |
+| `0x0F` | head gestures (T1) | status and preference separate, both inverted |
+| `0x10` | head-gesture training (T1) | notification observed near don/doff |
 | `0x00` (T2) | wear status | `00` both worn, `04` off head |
 
 Quick Access is two requests:
@@ -212,7 +215,7 @@ arrives near a don/doff; re-ask T2 instead of interpreting it.
 | `E6 04` / `E8 04 <v>` | `E7 04 …` | upmix / cinema; inverted |
 | `E6 09` / `E8 09 <v> <room>` | `E7 09 …` | BGM; inverted |
 | `E6 02` / `E8 02 <prior>` | `E7 02 …` | connection priority |
-| `E2 05` | `E3 05 <le> <classic>` | LE Audio transport; inverted flags |
+| `E2 05` | `E3 05 <enabled> <secondary>` | priority setting availability, inverted flags |
 | `12 02` | `13 02 <codec>` | active codec |
 | `12 03` | `13 03 <effect> <status>` | upscaling variant |
 
@@ -262,7 +265,7 @@ source that follows a laptop/tablet when the phone is silent.
 |---|---|---|
 | `A2 <type>` | `A3 <type> …` | playback status |
 | `A6 <type>` | `A7 <type> …` | four name chunks |
-| `A4 <type> 01 <control>` | `A3 …` | pause/play through the headset |
+| `A4 <type> 01 <control>` | `A3 …` | play/pause and track changes through the headset |
 | `A9 <type> …` | — | metadata notification |
 
 `<type>` is `1`–`3`; the XM6 uses **`1`**
@@ -305,7 +308,7 @@ On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
 | Claim | Confidence |
 |---|---|
 | Framing, escaping, checksum, ACK rule | hardware-verified |
-| Two tables and disjoint type enums | hardware-verified + decompile |
+| Two tables and separate type enums | hardware-verified + decompile |
 | Shared sequence bit | decompile (`ie0/c.java`) |
 | Noise `0x19` layout | hardware-verified + decompile |
 | EQ read/write, +6 offset | hardware-verified |
@@ -313,7 +316,7 @@ On T1, `0x40`–`0x48` is LE Audio, not voice guidance.
 | Quick Access array and EU ids | hardware-verified |
 | Wear on T2, per-ear codes | hardware-verified (`00`/`04` only) |
 | Voice guidance signed scale | decompile, one hardware read |
-| LE Audio set field order | **unverified**; query only |
+| LE Audio priority SET | APK-derived, gated by support and confirmation, hardware unverified |
 | Custom EQ subtype `00` vs `04` | `00` used by the app; both read forms answer |
 | Peripheral device-list subtype `0x02` | hardware-verified |
 | Playback names `A6/A7`, status `A2/A3`, control `A4` | hardware-verified (2026-12-04) |
@@ -326,11 +329,13 @@ Claims that were wrong in earlier documentation, retained as warnings:
 - "Notifications are never request+1." — **False for SET commands.** `F8→F9`
   is a notify, which is why requests must also match the table.
 
+New call gestures, conversation parameters, room sizes and track changes
+are [APK-derived and awaiting XM6 testing](XM6-RESEARCH.md).
+
 ## 13. Open
 
-- Capability bitmap `07 00` is not decoded; the app discovers features by
-  asking, not by trusting it.
-- LE Audio write field order is not confirmed; the UI does not expose it.
+- The meaning of the second byte of each supported-function record remains open.
+- LE Audio switching, reconnection and the secondary status flag need XM6 captures.
 - The exact trigger for the headset closing the channel was never isolated.
 - Other models are out of scope; this app refuses an XM5 by name.
 
@@ -381,7 +386,7 @@ GET reply, not `49`). The app notes recorded this; the old code waited for
 full `68 19 …` payload from the last known state and **keep the current
 mode**; before, they forced Ambient.
 
-**Open, still.** The capability bitmap, LE Audio write order, the exact trigger
+**Open, still.** The exact trigger
 for the headset closing the channel (§13), and everything tagged
 hardware-unverified above.
 
@@ -403,3 +408,22 @@ hardware-unverified above.
   native header uses 0–3). Source: AOSP `BluetoothCodecConfig` /
   `A2dpStateMachine`. **Parser tested against that format only, not against a
   captured dump from a phone with a live link.**
+
+## 16. Optional controls in 4.3.0
+
+All new transactions below use T1. The identifiers come from Sound Connect
+13.3.1 and are pending real headset verification. See the [class references,
+validation rules and test plan](XM6-RESEARCH.md).
+
+| Request | Reply or notification | Meaning |
+|---|---|---|
+| `06 00` | `07 00 count (id extra)…` | Counted pairs. D1–D4 identify general slots, E7 identifies dual priority. |
+| `D0 slot 01` | `D1 slot 00 01 n title[n] m description[m]` | Boolean with an enum title, English requested |
+| `D2 slot` | `D3/D5 slot enabled` | 00 available, 01 unavailable |
+| `D6 slot` / `D8 slot 00 value` | `D7/D9 slot 00 value` | 00 on, 01 off |
+| `E0 05` | `E1 05 n priorities[n] m exclusions[m]` | Options and LDAC exclusions |
+| `E6 05` | `E7 05 priority` | 00 quality, 01 stability, 02 low latency |
+| `E8 05 priority 00` | `E9 05 priority stream` | 00 enables the interactive change flag. Stream 00 none, 01 LE, 02 Classic. |
+
+Priority is a preference. Use the actual phone route or codec to check the
+result. The app does not force a codec, remove a bond or pair a phone.

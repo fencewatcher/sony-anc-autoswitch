@@ -63,4 +63,15 @@ class NowPlayingMergeTest {
         assertTrue(NowPlayingMerge.merge(null, meta, 1)?.isPlaying == true)
         assertFalse(NowPlayingMerge.merge(phone("Song"), meta, 3)?.isPlaying == true)
     }
+
+    @Test
+    fun `skip controls follow the source and phone capabilities`() {
+        val local = phone("Song").copy(canNext = true)
+        val same = requireNotNull(NowPlayingMerge.merge(local, metadata("Song"), 1))
+        assertFalse(same.viaHeadset)
+        assertFalse(same.canPrevious)
+        assertTrue(same.canNext)
+        val remote = requireNotNull(NowPlayingMerge.merge(local, metadata("Laptop"), 1))
+        assertTrue(remote.viaHeadset && remote.canNext && remote.canPrevious)
+    }
 }

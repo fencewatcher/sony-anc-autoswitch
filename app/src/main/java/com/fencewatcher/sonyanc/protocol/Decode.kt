@@ -20,19 +20,29 @@ object Decode {
             0x67, 0x69 -> noise(p)?.let(DeviceEvent::Noise)
             0x57, 0x59 -> eq(p)?.let(DeviceEvent::Equalizer)
             0x27, 0x29 -> if (p.u(1) == Cmd.TYPE_AUTO_POWER && p.size >= 3) DeviceEvent.AutoPower(p.u(2)) else null
-            0xF7, 0xF9 -> systemParam(p)
+            0xF7, 0xF9 -> if (f.table == Table.T1) systemParam(p) else null
             0xFB, 0xFD ->
-                if (p.u(1) == Cmd.TYPE_SPEAK_TO_CHAT && p.size >= 4) DeviceEvent.SpeakToChatConfig(p.u(2), p.u(3)) else null
-            0xE7, 0xE9 -> audioParam(p)
-            0xE3 -> if (p.u(1) == Cmd.TYPE_LE_AUDIO && p.size >= 4) inverted(p)?.let(DeviceEvent::LeAudio) else null
+                if (f.table == Table.T1 && p.u(1) == Cmd.TYPE_SPEAK_TO_CHAT && p.size == 4 &&
+                    p.u(2) in 0..2 && p.u(3) in 0..3
+                ) DeviceEvent.SpeakToChatConfig(p.u(2), p.u(3)) else null
+            0xD3, 0xD5, 0xD7, 0xD9, 0xE3, 0xE5 ->
+                if (f.table == Table.T1) Xm6.event(p) else null
+            0xE7, 0xE9 -> when {
+                f.table != Table.T1 -> null
+                p.u(1) == Cmd.TYPE_LE_AUDIO -> Xm6.event(p)
+                else -> audioParam(p)
+            }
             0x13, 0x15 -> common(p)
             0xF3 ->
                 if (f.table == Table.T2) wear(p)
+                else if (p.u(1) == Cmd.TYPE_HEAD_GESTURE_SWITCH && p.size == 3) inverted(p)?.let(DeviceEvent::GestureAvailable)
                 else if (p.u(1) == Cmd.TYPE_QUICK_ACCESS) inverted(p)?.let(DeviceEvent::QuickAccessEnabled)
                 else null
             0xF5 -> when {
                 // T2 wear notification, same layout as the F3 reply.
                 f.table == Table.T2 && p.u(1) == Cmd.TYPE_WEAR -> wear(p)
+                f.table != Table.T1 -> null
+                p.u(1) == Cmd.TYPE_HEAD_GESTURE_SWITCH && p.size == 3 -> inverted(p)?.let(DeviceEvent::GestureAvailable)
                 p.u(1) == Cmd.TYPE_HEAD_GESTURE -> DeviceEvent.WearHint
                 p.u(1) == Cmd.TYPE_QUICK_ACCESS -> inverted(p)?.let(DeviceEvent::QuickAccessEnabled)
                 else -> null
@@ -102,6 +112,7 @@ object Decode {
     }
 
     private fun systemParam(p: ByteArray): DeviceEvent? = when (p.u(1)) {
+        Cmd.TYPE_HEAD_GESTURE_SWITCH -> if (p.size == 3) inverted(p)?.let(DeviceEvent::HeadGestures) else null
         Cmd.TYPE_PAUSE_ON_REMOVAL -> inverted(p)?.let(DeviceEvent::PauseOnRemoval)
         Cmd.TYPE_SPEAK_TO_CHAT -> inverted(p)?.let(DeviceEvent::SpeakToChat)
         Cmd.TYPE_QUICK_ACCESS -> quickAccess(p)
@@ -118,7 +129,10 @@ object Decode {
     private fun audioParam(p: ByteArray): DeviceEvent? = when (p.u(1)) {
         Cmd.TYPE_DSEE -> plain(p)?.let(DeviceEvent::Dsee)
         Cmd.TYPE_UPMIX -> inverted(p)?.let(DeviceEvent::Upmix)
-        Cmd.TYPE_BGM -> inverted(p)?.let(DeviceEvent::Bgm)
+        Cmd.TYPE_BGM -> inverted(p)?.let { on ->
+            val room = if (p.size == 4) p.u(3) else null
+            DeviceEvent.Bgm(on, room)
+        }
         Cmd.TYPE_CONNECTION_MODE -> when (p.getOrNull(2)?.toInt()) {
             0 -> DeviceEvent.SoundQualityPriority(true)
             1 -> DeviceEvent.SoundQualityPriority(false)

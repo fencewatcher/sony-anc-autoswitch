@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,8 +44,11 @@ fun BatteryScreen(h: HeadsetState, history: BatteryHistory, onBack: () -> Unit) 
     var range by remember { mutableStateOf(Range.Day) }
     val address = h.address
     val now = h.batteryAt ?: System.currentTimeMillis()
-    val data by produceState<Pair<BatteryChartData.Series, List<BatteryHistory.DrainStat>>?>(null, address, range, h.battery?.level) {
-        value = if (address == null) null else withContext(Dispatchers.Default) {
+    var data by remember(address, range) {
+        mutableStateOf<Pair<BatteryChartData.Series, List<BatteryHistory.DrainStat>>?>(null)
+    }
+    LaunchedEffect(address, range, h.battery?.level) {
+        data = if (address == null) null else withContext(Dispatchers.Default) {
             val to = System.currentTimeMillis()
             val from = to - range.hours * 3_600_000L
             BatteryChartData.build(history.samples(address, from), from, to) to history.drainByMode(address, from)

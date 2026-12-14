@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import com.fencewatcher.sonyanc.data.Route
 import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.protocol.CodecSpecs
+import com.fencewatcher.sonyanc.protocol.LinkPriority
 import com.fencewatcher.sonyanc.protocol.Codecs
 import kotlinx.coroutines.delay
 
@@ -79,7 +81,7 @@ fun CodecScreen(
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     // Event-driven: re-read when the screen opens, the codec or link priority changes, or the user asks. No polling.
-    val readout by produceState<PhoneReadout?>(null, h.codec, h.soundQuality, h.isConnected, tick) {
+    val readout by produceState<PhoneReadout?>(null, h.codec, h.soundQuality, h.priority, h.isConnected, tick) {
         if (value != null) delay(1_000)
         value = CodecProbe.read(context, h.address)
     }
@@ -102,6 +104,12 @@ fun CodecScreen(
 private fun Hero(h: HeadsetState, phone: A2dpCodecConfig?, route: Route) {
     val ink = ink
     val name = phone?.name ?: h.codec?.let(Codecs::name)
+    val quality = when (h.priority) {
+        LinkPriority.QUALITY -> true
+        LinkPriority.STABLE -> false
+        LinkPriority.LOW_LATENCY -> null
+        null -> h.soundQuality
+    }
     val spec = CodecSpecs.byName(name)
 
     val sampleRate = phone?.sampleRate?.let { Stat(rate(it), Source.PHONE) }
@@ -111,13 +119,13 @@ private fun Hero(h: HeadsetState, phone: A2dpCodecConfig?, route: Route) {
     val ldac = phone?.ldacMode
     val bitrate: Stat? = when {
         ldac != null -> Stat(ldac.label, Source.PHONE)
-        name.equals("LDAC", true) && h.soundQuality != null ->
-            Stat(if (h.soundQuality == true) "up to 990 kbps" else "≈330 kbps", Source.TYPICAL)
+        name.equals("LDAC", true) && quality != null ->
+            Stat(if (quality) "up to 990 kbps" else "≈330 kbps", Source.TYPICAL)
         else -> spec?.let { Stat(it.bitrate, Source.TYPICAL) }
     }
     val channels = phone?.channelMode?.let { Stat(it, Source.PHONE) } ?: name?.let { Stat("Stereo", Source.TYPICAL) }
     val kbps = if (ldac != null) (ldac.kbps ?: 990) else when {
-        name.equals("LDAC", true) && h.soundQuality != null -> if (h.soundQuality == true) 990 else 330
+        name.equals("LDAC", true) && quality != null -> if (quality) 990 else 330
         else -> spec?.maxKbps
     }
 
@@ -132,7 +140,7 @@ private fun Hero(h: HeadsetState, phone: A2dpCodecConfig?, route: Route) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt("ACTIVE CODEC", Type.label, Color.White.copy(0.55f), Modifier.weight(1f))
             channels?.let { InfoPill(it.value + if (it.source == Source.TYPICAL) "" else "") ; Spacer(Modifier.width(6.dp)) }
-            RoutePill(route, h.leAudio)
+            RoutePill(route)
         }
         Spacer(Modifier.height(6.dp))
         AnimatedContent(
@@ -178,11 +186,10 @@ private fun InfoPill(text: String) {
 }
 
 @Composable
-private fun RoutePill(route: Route, leAudio: Boolean?) {
+private fun RoutePill(route: Route) {
     val text = when {
         route == Route.LE_AUDIO -> "LE Audio"
         route == Route.A2DP -> "Classic · A2DP"
-        leAudio == true -> "LE Audio ready"
         else -> return
     }
     val shape = RoundedCornerShape(50)
@@ -250,15 +257,64 @@ private fun BitrateMeter(kbps: Int, adaptive: Boolean) {
 // ---- Link priority and transport (the settings the headset lets us change) ----
 
 @Composable
+private fun PriorityPicker(h: HeadsetState, api: HeadsetApi) {
+    val current = h.priority ?: return
+    var pending by remember(h.address, current, h.priorities, h.linkAvailability) { mutableStateOf<LinkPriority?>(null) }
+    val modes = LinkPriority.entries.filter { it in h.priorities }
+    val canChange = modes.any(h::canSetPriority)
+    Txt("Link priority", Type.bodyMedium)
+    Txt(
+        when {
+            h.priorityBusy -> "Waiting for headphones…"
+            !canChange -> "${current.label} · Changes unavailable"
+            current == LinkPriority.LOW_LATENCY -> "Low latency selected. Check the active transport below."
+            else -> "Choose sound quality, stability or low latency where available."
+        },
+        Type.caption, Ink.Text2, Modifier.padding(top = 4.dp, bottom = 12.dp),
+    )
+    if (!canChange && !h.priorityBusy) return
+    Segmented(modes, current, { mode ->
+        pending = null
+        if (h.canSetPriority(mode)) {
+            if (current == LinkPriority.LOW_LATENCY || mode == LinkPriority.LOW_LATENCY) pending = mode
+            else api.setPriority(mode)
+        }
+    }, enabled = canChange) { mode, selected ->
+        SegLabel(when (mode) {
+            LinkPriority.QUALITY -> "Quality"
+            LinkPriority.STABLE -> "Stable"
+            LinkPriority.LOW_LATENCY -> "LE Audio"
+        }, selected)
+    }
+    pending?.let { mode ->
+        Spacer(Modifier.height(16.dp))
+        Txt("Switch to ${mode.label}?", Type.bodyMedium)
+        Txt(
+            "Experimental. Bluetooth may disconnect and automatic noise control may stop. " +
+                "You may need to pair again or use Sound Connect to restore Classic Audio.",
+            Type.caption, Ink.Text2, Modifier.padding(top = 6.dp, bottom = 12.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Pill("Cancel", { pending = null }, Modifier.weight(1f))
+            Pill("Switch", { pending = null; api.setPriority(mode) }, Modifier.weight(1f), primary = true)
+        }
+    }
+}
+
+@Composable
 private fun ConnectionCard(h: HeadsetState, api: HeadsetApi, route: Route) {
     val on = h.isConnected
     Panel {
         Txt("CONNECTION", Type.label, Ink.Text3)
         Spacer(Modifier.height(12.dp))
-        Txt("Link priority", Type.bodyMedium)
-        Txt("Sound quality lets LDAC use its highest bitrate; Stable link keeps the bitrate low so the connection holds.", Type.caption, Ink.Text2, Modifier.padding(top = 2.dp, bottom = 10.dp))
-        Segmented(listOf(true, false), h.soundQuality, api::setSoundQuality, enabled = on && h.soundQuality != null, height = 42.dp) { v, sel ->
-            SegLabel(if (v) "Sound quality" else "Stable link", sel)
+        if (h.priority != null) {
+            PriorityPicker(h, api)
+        } else {
+            Txt("Link priority", Type.bodyMedium)
+            Txt("Choose higher sound quality or a more stable connection.", Type.caption, Ink.Text2, Modifier.padding(top = 2.dp, bottom = 10.dp))
+            Segmented(listOf(true, false), h.soundQuality, api::setSoundQuality, enabled = on && h.soundQuality != null, height = 42.dp) { v, sel ->
+                SegLabel(if (v) "Sound quality" else "Stable link", sel)
+            }
         }
         Spacer(Modifier.height(6.dp))
         Divider(Modifier.padding(top = 8.dp))
@@ -271,10 +327,6 @@ private fun ConnectionCard(h: HeadsetState, api: HeadsetApi, route: Route) {
                 },
                 Type.number, Ink.Text2,
             )
-        }
-        Divider()
-        SettingRow("LE Audio", subtitle = "Set it in Sony's app or Android's Bluetooth settings") {
-            Txt(when (h.leAudio) { true -> "On"; false -> "Off"; null -> "—" }, Type.number, Ink.Text2)
         }
         Divider()
         SettingRow("Upscaling", subtitle = h.upscalingStatus?.let { if (it == 0) null else "Selectable on this track" }) {

@@ -17,7 +17,12 @@ object Demo {
         if (!intent.getBooleanExtra("demo", false) && headset == null) return
         val h = headset ?: DemoHeadset(app.history).also { headset = it; app.headset = it }
         val m = media ?: DemoMedia().also { media = it; app.playingOverride = it.state }
+        app.demoTransport = { step ->
+            m.transport(step)
+            h.setDemoPlaying(m.state.value.track?.isPlaying == true)
+        }
         if (intent.hasExtra("track")) m.select(intent.getIntExtra("track", 0))
+        h.setDemoPlaying(m.state.value.track?.isPlaying == true)
         if (intent.hasExtra("codec")) h.setDemoCodec(intent.getIntExtra("codec", 0x10))
         if (intent.hasExtra("dump")) {
             val codec = h.state.value.codec ?: 0x10

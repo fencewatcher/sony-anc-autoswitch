@@ -7,6 +7,9 @@ import com.fencewatcher.sonyanc.device.FrameLog
 import com.fencewatcher.sonyanc.device.HeadsetApi
 import com.fencewatcher.sonyanc.device.HeadsetState
 import com.fencewatcher.sonyanc.device.Link
+import com.fencewatcher.sonyanc.protocol.PanelOption
+import com.fencewatcher.sonyanc.protocol.PanelSwitch
+import com.fencewatcher.sonyanc.protocol.LinkPriority
 import com.fencewatcher.sonyanc.protocol.Battery
 import com.fencewatcher.sonyanc.protocol.EqReading
 import com.fencewatcher.sonyanc.protocol.NoiseMode
@@ -60,8 +63,15 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
         worn = true, codec = 0x10, upscalingEffect = 3, upscalingStatus = 1,
         eq = EqReading(0xA0, intArrayOf(2, 1, 0, -1, -1, 0, 1, 2, 3, 2)),
         playing = true,
+        gestureAvailable = true, headGestures = true, speakSensitivity = 0, speakTimeout = 1, bgmRoom = 1,
         autoPower = 0x10, speakToChat = true, pauseOnRemoval = true, dsee = true, bgm = false, upmix = false,
-        soundQuality = true, voiceGuidance = 0, leAudio = false,
+        soundQuality = true, voiceGuidance = 0,
+        panels = mapOf(
+            PanelOption.TOUCH to PanelSwitch(0xD2, true, true),
+            PanelOption.SIDETONE to PanelSwitch(0xD3, true, false),
+        ),
+        priorities = LinkPriority.entries.toSet(), priority = LinkPriority.QUALITY,
+        linkAvailability = com.fencewatcher.sonyanc.protocol.DeviceEvent.LinkAvailability(true, true),
         quickAccess = QuickAccess(true, intArrayOf(0x01, 0x0C)),
         sources = listOf(
             Source("AA:BB:CC:00:00:01", "Pixel", 1, 0x020C, true),
@@ -70,6 +80,8 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
         ),
         peripheral = true, playbackFixed = false, pairing = false,
     )
+
+    fun setDemoPlaying(playing: Boolean) = upd { copy(playing = playing) }
 
     fun setDemoCodec(id: Int) = _state.update { it.copy(codec = id) }
 
@@ -106,11 +118,20 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
         copy(eq = EqReading(id, bands))
     }
     override fun setEqBands(profile: Int, bands: IntArray) = upd { copy(eq = EqReading(profile, bands)) }
+    override fun setSpeakSensitivity(value: Int) = upd { copy(speakSensitivity = value) }
+    override fun setSpeakTimeout(value: Int) = upd { copy(speakTimeout = value) }
+    override fun setHeadGestures(on: Boolean) = upd { copy(headGestures = on) }
+    override fun setBgmRoom(room: Int) = upd { copy(bgmRoom = room) }
+    override fun skipHeadsetTrack(next: Boolean) = Unit
     override fun setSpeakToChat(on: Boolean) = upd { copy(speakToChat = on) }
     override fun setPauseOnRemoval(on: Boolean) = upd { copy(pauseOnRemoval = on) }
     override fun setDsee(on: Boolean) = upd { copy(dsee = on) }
     override fun setBgm(on: Boolean) = upd { copy(bgm = on) }
     override fun setUpmix(on: Boolean) = upd { copy(upmix = on) }
+    override fun setPanel(option: PanelOption, on: Boolean) = upd {
+        copy(panels = panels.mapValues { (key, panel) -> if (key == option) panel.copy(on = on) else panel })
+    }
+    override fun setPriority(mode: LinkPriority) = upd { copy(priority = mode) }
     override fun setSoundQuality(on: Boolean) = upd { copy(soundQuality = on) }
     override fun setAutoPower(value: Int) = upd { copy(autoPower = value) }
     override fun setVoiceGuidance(value: Int) = upd { copy(voiceGuidance = value) }
