@@ -30,8 +30,10 @@ charge and marks inferred charges on the graph. **Reset battery history** at
 the bottom of the screen deletes stored readings for the headset after a
 second tap.
 
-**Now playing** shows the cover art as a large centred image over a blurred
-background made from the art. Tracks without art keep the compact layout.
+**Now playing** is one compact row. The cover fills the card's height at the
+left, over a blurred background made from the art. Swipe the card left for
+the next track and right for the previous one; the buttons are gone to save
+space. Screen readers get Next and Previous as actions.
 
 **Connecting** waits 2.5 s after the headset's Bluetooth link appears before
 it opens the control channel. A newly started XM6 refuses earlier attempts.

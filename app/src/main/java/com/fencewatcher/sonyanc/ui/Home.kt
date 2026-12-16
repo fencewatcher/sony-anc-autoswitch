@@ -2,6 +2,21 @@ package com.fencewatcher.sonyanc.ui
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -239,11 +254,11 @@ private fun NowPlayingCard(
                     )
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(
+                            Brush.horizontalGradient(
                                 listOf(
-                                    Color.Black.copy(if (Build.VERSION.SDK_INT >= 31) 0.10f else 0.45f),
-                                    ink.glowB.copy(0.35f),
-                                    Color.Black.copy(0.62f),
+                                    Color.Black.copy(if (Build.VERSION.SDK_INT >= 31) 0.20f else 0.45f),
+                                    Color.Black.copy(0.45f),
+                                    ink.glowB.copy(0.30f),
                                 ),
                             ),
                         ),
@@ -251,74 +266,139 @@ private fun NowPlayingCard(
                 }
             }
         }
+        // Which way the last swipe went, so the next track slides in from that side.
+        var skipDir by remember { mutableStateOf(0) }
         AnimatedContent(
             targetState = track,
-            contentKey = { it?.let { t -> "${t.title}|${t.artist}|${t.album}|${t.artwork != null}" } },
-            transitionSpec = { (fadeIn(tween(380)) + slideInVertically(tween(380)) { it / 10 }) togetherWith fadeOut(tween(180)) },
+            contentKey = { it?.let { t -> "${t.title}|${t.artist}|${t.album}" } },
+            transitionSpec = {
+                val dir = skipDir
+                if (dir != 0) {
+                    (fadeIn(tween(320)) + slideInHorizontally(tween(320)) { it / 4 * dir }) togetherWith
+                        (fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -it / 4 * dir })
+                } else {
+                    fadeIn(tween(320)) togetherWith fadeOut(tween(160))
+                }
+            },
             label = "track",
-            modifier = Modifier.padding(18.dp),
         ) { t ->
             if (t == null) {
                 Idle(mediaAccess, onRequestAccess)
             } else {
-                val source = when {
-                    t.appLabel != null -> t.appLabel
-                    t.viaHeadset -> "Via headphones"
-                    else -> null
-                }
-                val status = (if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else "")
-                val openPlayer = if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (t.artwork != null) {
-                        // Cover-led layout: the art is the hero, text centred beneath it.
-                        Txt(status, Type.label, Color.White.copy(0.6f), Modifier.then(openPlayer).padding(top = 2.dp, bottom = 14.dp), maxLines = 1)
-                        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            val side = minOf(maxWidth * 0.68f, 260.dp)
-                            val scale by androidx.compose.animation.core.animateFloatAsState(
-                                if (t.isPlaying) 1f else 0.92f, tween(420), label = "artScale",
-                            )
-                            Art(
-                                t.artwork,
-                                Modifier.size(side).graphicsLayer { scaleX = scale; scaleY = scale }.then(openPlayer),
-                                corner = 26.dp,
-                                elevation = 34.dp,
-                            )
+                TrackRow(
+                    t, ignored,
+                    onSkip = { next -> skipDir = if (next) 1 else -1; onSkip(next) },
+                    onToggle = onToggle,
+                    onOpenPlayer = onOpenPlayer,
+                )
+            }
+        }
+    }
+}
+
+private val TrackHeight = 132.dp
+
+/**
+ * One compact row: the cover fills the card's height at the left, names in
+ * the middle, play/pause at the right. Swipe left for next, right for
+ * previous; the row follows the finger and the matching glyph fades in.
+ */
+@Composable
+private fun TrackRow(
+    t: NowPlaying,
+    ignored: Boolean,
+    onSkip: (Boolean) -> Unit,
+    onToggle: () -> Unit,
+    onOpenPlayer: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val offset = remember { Animatable(0f) }
+    val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val source = when {
+        t.appLabel != null -> t.appLabel
+        t.viaHeadset -> "Via headphones"
+        else -> null
+    }
+    val status = (if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else "")
+    val openPlayer = if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(TrackHeight)
+            .pointerInput(t.canNext, t.canPrevious) {
+                var armed = false
+                detectHorizontalDragGestures(
+                    onDragStart = { armed = false },
+                    onDragEnd = {
+                        val o = offset.value
+                        when {
+                            o <= -threshold && t.canNext -> onSkip(true)
+                            o >= threshold && t.canPrevious -> onSkip(false)
                         }
-                        Spacer(Modifier.height(18.dp))
-                        Txt(t.title, Type.title, maxLines = 2, align = TextAlign.Center)
-                        t.artist?.let { Txt(it, Type.body, Color.White.copy(0.8f), Modifier.padding(top = 3.dp), maxLines = 1, align = TextAlign.Center) }
-                        t.album?.let { Txt(it, Type.caption, Color.White.copy(0.52f), Modifier.padding(top = 1.dp), maxLines = 1, align = TextAlign.Center) }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Art(null, Modifier.size(88.dp))
-                            Spacer(Modifier.width(16.dp))
-                            Column(Modifier.weight(1f)) {
-                                Txt(status, Type.label, Color.White.copy(0.55f), openPlayer, maxLines = 1)
-                                Txt(t.title, Type.title, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
-                                t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }
-                                t.album?.let { Txt(it, Type.caption, Color.White.copy(0.5f), maxLines = 1) }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SkipButton(false, t.canPrevious, onSkip)
-                        PlayButton(t.isPlaying, onToggle, if (t.artwork != null) 58.dp else 50.dp)
-                        SkipButton(true, t.canNext, onSkip)
-                    }
+                        scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                ) { change, dx ->
+                    change.consume()
+                    val target = offset.value + dx
+                    val allowed = if (target < 0) t.canNext else t.canPrevious
+                    // Past the threshold, and toward a disabled side, the row resists.
+                    val pull = if (!allowed) 0.2f else if (kotlin.math.abs(offset.value) > threshold) 0.45f else 1f
+                    val next = offset.value + dx * pull
+                    val past = allowed && kotlin.math.abs(next) >= threshold
+                    if (past && !armed) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    armed = past
+                    scope.launch { offset.snapTo(next) }
                 }
             }
+            .semantics {
+                customActions = buildList {
+                    if (t.canNext) add(CustomAccessibilityAction("Next track") { onSkip(true); true })
+                    if (t.canPrevious) add(CustomAccessibilityAction("Previous track") { onSkip(false); true })
+                }
+            },
+    ) {
+        // Revealed behind the row as it moves.
+        val reveal = (kotlin.math.abs(offset.value) / threshold).coerceIn(0f, 1f)
+        Row(Modifier.matchParentSize().padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.Previous, Color.White.copy(if (offset.value > 0) reveal else 0f), 26.dp)
+            Spacer(Modifier.weight(1f))
+            Icon(Glyph.Next, Color.White.copy(if (offset.value < 0) reveal else 0f), 26.dp)
+        }
+        Row(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = offset.value
+                    alpha = 1f - reveal * 0.35f
+                }
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val scale by androidx.compose.animation.core.animateFloatAsState(if (t.isPlaying) 1f else 0.94f, tween(380), label = "artScale")
+            // Inset by 8 dp with 24 dp corners: concentric with the card's 32 dp.
+            Art(
+                t.artwork,
+                Modifier.fillMaxHeight().aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }.then(openPlayer),
+                corner = 24.dp,
+                elevation = 18.dp,
+            )
+            Column(Modifier.weight(1f).padding(start = 16.dp, end = 10.dp)) {
+                Txt(status, Type.label, Color.White.copy(0.58f), openPlayer, maxLines = 1)
+                Txt(t.title, Type.title, modifier = Modifier.padding(top = 5.dp), maxLines = 2)
+                t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }
+            }
+            PlayButton(t.isPlaying, onToggle, 46.dp)
+            Spacer(Modifier.width(10.dp))
         }
     }
 }
 
 @Composable
 private fun Idle(mediaAccess: Boolean, onRequestAccess: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 22.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(0.08f)), contentAlignment = Alignment.Center) {
                 Icon(Glyph.Waves, Color.White.copy(0.7f), 26.dp)
@@ -348,18 +428,6 @@ private fun Art(bitmap: Bitmap?, modifier: Modifier, corner: androidx.compose.ui
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Glyph.Waves, Color.White.copy(0.55f), 34.dp) }
             }
         }
-    }
-}
-
-@Composable
-private fun SkipButton(next: Boolean, enabled: Boolean, onSkip: (Boolean) -> Unit) {
-    Box(
-        Modifier.size(48.dp).clip(CircleShape)
-            .semantics { contentDescription = if (next) "Next track" else "Previous track" }
-            .tap(enabled) { onSkip(next) },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(if (next) Glyph.Next else Glyph.Previous, Color.White.copy(if (enabled) 0.94f else 0.28f), 25.dp)
     }
 }
 
