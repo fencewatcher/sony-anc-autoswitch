@@ -14,8 +14,8 @@ android {
         applicationId = "com.fencewatcher.sonyanc"
         minSdk = 26
         targetSdk = 34
-        versionCode = 440
-        versionName = "4.4.0"
+        versionCode = 441
+        versionName = "4.4.1"
     }
 
     // keystore.properties is untracked; without it the release build is simply unsigned.

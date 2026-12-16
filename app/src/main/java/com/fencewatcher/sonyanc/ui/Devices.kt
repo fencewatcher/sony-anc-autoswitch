@@ -30,6 +30,8 @@ fun DevicesScreen(
     onStart: (String) -> Unit,
     onStop: () -> Unit,
     contentPadding: PaddingValues,
+    bluetoothAllowed: Boolean = true,
+    onRequestBluetooth: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Txt("Devices", Type.headline, modifier = Modifier.padding(start = 6.dp, top = 6.dp)) }
@@ -38,7 +40,11 @@ fun DevicesScreen(
             Panel {
                 Txt("HEADPHONES", Type.label, Ink.Text3)
                 Spacer(Modifier.height(6.dp))
-                if (paired.isEmpty() && h.address == null) {
+                if (!bluetoothAllowed) {
+                    // Without the permission the paired list is always empty; don't blame the pairing.
+                    Txt("The app needs the Nearby devices permission to see and control your headphones.", Type.caption, Ink.Text2, Modifier.padding(vertical = 8.dp))
+                    Pill("Allow", onRequestBluetooth, Modifier.padding(bottom = 8.dp), primary = true)
+                } else if (paired.isEmpty() && h.address == null) {
                     Txt("No paired WH-1000XM headphones found. Pair them in Android's Bluetooth settings first.", Type.caption, Ink.Text2, Modifier.padding(vertical = 8.dp))
                 }
                 val shown = if (h.address != null && paired.none { it.address == h.address }) paired + PairedDevice(h.name ?: "WH-1000XM6", h.address) else paired
@@ -96,7 +102,7 @@ fun DevicesScreen(
                 }
                 Divider()
                 SettingRow("Power off", subtitle = "Switches the headphones off until you turn them on") {
-                    Pill("Power off", api::powerOff, Modifier.height(38.dp), enabled = on)
+                    ConfirmPill("Power off", "Tap to confirm", api::powerOff, Modifier.height(38.dp), enabled = on)
                 }
             }
         }
@@ -123,7 +129,8 @@ private fun SourceRow(s: Source, api: HeadsetApi) {
             }
             if (!s.isActive) Pill("Switch", { api.switchSource(s.mac) }, Modifier.height(36.dp))
             Spacer(Modifier.width(6.dp))
-            IconButton(Glyph.Trash, { api.unpair(s.mac) }, tint = Ink.Text3, size = 40.dp)
+            // Unpairing removes the device from the headphones; it has to be paired again from scratch.
+            ConfirmPill("Unpair", "Confirm", { api.unpair(s.mac) }, Modifier.height(36.dp))
         }
     }
 }

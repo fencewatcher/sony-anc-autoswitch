@@ -58,10 +58,12 @@ class HeadsetService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                (application as App).prefs.serviceWanted = true
                 startForeground(ID, build(model(headset.state.value)))
                 intent.getStringExtra(EXTRA_ADDRESS)?.let(headset::start)
             }
             ACTION_STOP -> {
+                (application as App).prefs.serviceWanted = false
                 headset.stop()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -88,11 +90,12 @@ class HeadsetService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun model(s: com.fencewatcher.sonyanc.device.HeadsetState): Model {
-        val line = when {
-            s.automationsPaused -> "Automations paused"
+        val status = when {
             s.link == Link.CONNECTED -> if (s.playing) "Playing" else "Idle"
             else -> s.message ?: "Stopped"
         }
+        // Paused must not hide the connection state: both matter.
+        val line = if (s.automationsPaused) "Paused · $status" else status
         val detail = buildList {
             s.battery?.let { add("${it.level}%") }
             s.noise?.let {

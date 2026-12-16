@@ -51,7 +51,19 @@ fun DebugScreen(api: HeadsetApi, onBack: () -> Unit) {
     var result by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        OverlayHeader("Frame log", onBack) { IconButton(Glyph.Trash, { log.clear() }, tint = Ink.Text2) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        OverlayHeader("Frame log", onBack) {
+            // Share as plain text, so a log can go into a bug report or a chat.
+            IconButton(Glyph.Share, {
+                val text = log.snapshot().joinToString("\n") { FrameLog.format(it) }
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "Sony ANC Auto-Switch frame log")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share frame log")) }
+            }, tint = Ink.Text2)
+            IconButton(Glyph.Trash, { log.clear() }, tint = Ink.Text2)
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
             state = listState,
@@ -62,7 +74,7 @@ fun DebugScreen(api: HeadsetApi, onBack: () -> Unit) {
                 Txt(
                     text,
                     Type.caption.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
-                    when (e.dir) { '>' -> ink.accent; '<' -> Ink.Text; else -> Ink.Text3 },
+                    when (e.dir) { '→', '>' -> ink.accent; '←', '<' -> Ink.Text; else -> Ink.Text3 },
                 )
             }
         }

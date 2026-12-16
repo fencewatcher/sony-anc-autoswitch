@@ -11,6 +11,35 @@ RFCOMM. It is XM6-only; an XM5 is refused by name.
 
 ![version 4.4](https://img.shields.io/badge/version-4.4-blue)
 
+## 4.4.1
+
+Fixes from a full pass over the app.
+
+- **Reboots and updates:** if the service was running, it starts again by
+  itself. Before, it stayed off until the app was opened.
+- **Refresh after an error** (on Home) now actually reconnects. Before, it did
+  nothing once the connection had failed with an error.
+- **Bluetooth permission:** losing the permission while running shows a
+  message instead of crashing. Devices explains the missing permission and has
+  an **Allow** button, instead of saying no headphones are paired. The paired
+  list refreshes each time you open Devices.
+- **Frame log:** headset frames are coloured as sent and received again, and a
+  **Share** button exports the log as text. Raw sends report "not connected"
+  instead of "Sent" when there is no link.
+- **Confirmation:** unpairing a multipoint device, powering off from Devices
+  and deleting a routine all need a second tap.
+- **Routines** can be reordered with up and down arrows. The first match wins,
+  so order matters. Leaving the editor with unsaved changes asks first. Tap a
+  time to pick it directly; − and + still step by 15 minutes.
+- **Quick Access** moved from Routines to Sound, with the other headset
+  settings.
+- **Battery:** the graph and the Home sparkline no longer zigzag between the
+  phone's coarse readings and the headset's exact ones. The sparkline is
+  spaced by time. When disconnected, the Home card says how old the level is.
+- **Smaller fixes:** Back on Sound, Devices or Routines returns to Home before
+  leaving the app. The battery screen no longer goes blank while it closes.
+  The notification shows the connection state while automations are paused.
+
 ## 4.4.0
 
 **Battery.** The estimate appears from the first reading. At first it uses
@@ -85,7 +114,7 @@ See [evidence and the XM6 test checklist](XM6-RESEARCH.md).
   artwork and colours come from the phone's media session when the titles match.
 - **Battery** — level, a time-to-empty estimate from the first reading, last charge, a reset, and a 24 h / 7 d / 14 d history
   with charging bands, tap-to-inspect and drain per noise mode.
-- **Frame log** — every frame in and out, plus a raw-hex sender, under the
+- **Frame log** — every frame in and out, shareable as text, plus a raw-hex sender, under the
   Home menu.
 
 ## What 4.0 changed

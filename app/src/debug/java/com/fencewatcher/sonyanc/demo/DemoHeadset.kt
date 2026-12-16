@@ -30,9 +30,9 @@ class DemoHeadset(private val demoHistory: BatteryHistory) : HeadsetApi {
     override val state: StateFlow<HeadsetState> = _state.asStateFlow()
     override val frameLog = FrameLog().also { log ->
         log.note("demo headset — nothing here touches Bluetooth")
-        log.record('>', "T1", byteArrayOf(0x3E, 0x0C, 0x00, 0, 0, 0, 2, 0x66, 0x19, 0x7F, 0x3C), null)
-        log.record('<', "T1", byteArrayOf(0x3E, 0x01, 0x01, 0, 0, 0, 0, 0x02, 0x3C), null)
-        log.record('<', "T1", byteArrayOf(0x3E, 0x0C, 0x01, 0, 0, 0, 8, 0x69, 0x19, 0x01, 0x01, 0x01, 0x00, 0x0C, 0x01, 0x00, 0x3C), null)
+        log.record('→', "T1", byteArrayOf(0x3E, 0x0C, 0x00, 0, 0, 0, 2, 0x66, 0x19, 0x7F, 0x3C), null)
+        log.record('←', "T1", byteArrayOf(0x3E, 0x01, 0x01, 0, 0, 0, 0, 0x02, 0x3C), null)
+        log.record('←', "T1", byteArrayOf(0x3E, 0x0C, 0x01, 0, 0, 0, 8, 0x69, 0x19, 0x01, 0x01, 0x01, 0x00, 0x0C, 0x01, 0x00, 0x3C), null)
     }
 
     init {
@@ -154,5 +154,5 @@ class DemoHeadset(private val demoHistory: BatteryHistory) : HeadsetApi {
     override fun setAutomationsPaused(paused: Boolean) = upd { copy(automationsPaused = paused) }
     override fun reloadRules() = Unit
     override fun reloadSourceFilter() = Unit
-    override fun sendRaw(hex: String, table: Table): Boolean { frameLog.record('>', table.name, ByteArray(0), "raw $hex"); return true }
+    override fun sendRaw(hex: String, table: Table): Boolean { frameLog.record('→', table.name, ByteArray(0), "raw $hex"); return true }
 }

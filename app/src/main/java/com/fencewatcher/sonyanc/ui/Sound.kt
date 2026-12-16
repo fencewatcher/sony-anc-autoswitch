@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -74,6 +76,7 @@ fun SoundScreen(h: HeadsetState, api: HeadsetApi, contentPadding: PaddingValues)
         item { AudioCard(h, api) }
         item { ConversationCard(h, api) }
         item { WearingCard(h, api) }
+        item { QuickAccessCard(h, api) }
     }
 }
 
@@ -264,3 +267,28 @@ private fun WearingCard(h: HeadsetState, api: HeadsetApi) {
         ) { v, sel -> SegLabel(if (v == Cmd.AUTO_POWER_NEVER) "Never" else "When taken off", sel) }
     }
 }
+
+// ---- Quick Access ----
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun QuickAccessCard(h: HeadsetState, api: HeadsetApi) {
+    val fns = h.quickAccess.functions
+    val options = listOf(Cmd.QA_NONE to "None", Cmd.QA_SPOTIFY to "Spotify", Cmd.QA_AMAZON_MUSIC to "Amazon", Cmd.QA_YOUTUBE_MUSIC to "YT Music", Cmd.QA_ENDEL to "Endel")
+    Panel {
+        Txt("QUICK ACCESS", Type.label, Ink.Text3)
+        Spacer(Modifier.height(4.dp))
+        Txt("What a double or triple tap on the headphones opens.", Type.caption, Ink.Text2, Modifier.padding(bottom = 10.dp))
+        if (fns == null) {
+            Txt(if (h.isConnected) "Reading…" else "Connect to edit.", Type.caption, Ink.Text3)
+        } else {
+            for (slot in 0 until minOf(fns.size, 2)) {
+                Txt(if (slot == 0) "Double tap" else "Triple tap", Type.caption, Ink.Text3, Modifier.padding(top = if (slot == 0) 0.dp else 12.dp, bottom = 6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { (v, label) -> Chip(label, fns[slot] == v, { api.setQuickAccess(slot, v) }, enabled = h.isConnected) }
+                }
+            }
+        }
+    }
+}
+

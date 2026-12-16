@@ -180,4 +180,16 @@ class BatteryEstimatorTest {
         assertTrue(series.charges.isNotEmpty())
         assertTrue(series.points.first().level > series.points.last().level)
     }
+
+    @Test
+    fun `the graph drops stack readings that overlap headset readings`() {
+        val samples = listOf(
+            BatterySample(now - 3 * hour, 80, BatterySample.SOURCE_MDR),
+            BatterySample(now - 3 * hour + 5 * min, 70, BatterySample.SOURCE_SYSTEM), // overlaps: dropped
+            BatterySample(now - 2 * hour + 10 * min, 60, BatterySample.SOURCE_SYSTEM), // alone: kept
+            BatterySample(now, 58, BatterySample.SOURCE_MDR),
+        )
+        val shown = BatteryChartData.display(samples)
+        assertEquals(listOf(80, 60, 58), shown.map { it.p })
+    }
 }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -300,6 +301,40 @@ fun Pill(
         leading?.invoke()
         if (leading != null) Spacer(Modifier.width(8.dp))
         Txt(text, Type.bodyMedium, if (primary) ink.onAccent else Ink.Text, maxLines = 1)
+    }
+}
+
+/**
+ * A pill for things that are hard to undo. The first tap arms it and changes
+ * its label to [confirm]; a second tap within a few seconds runs [onConfirm].
+ * Left alone, it disarms itself.
+ */
+@Composable
+fun ConfirmPill(
+    text: String,
+    confirm: String,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    var armed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(armed) {
+        if (armed) { kotlinx.coroutines.delay(4_000); armed = false }
+    }
+    val shape = RoundedCornerShape(50)
+    val bg by animateColorAsState(if (armed) Ink.Bad.copy(alpha = 0.22f) else Ink.Fill, tween(160), label = "confirm")
+    Row(
+        modifier
+            .height(46.dp)
+            .clip(shape)
+            .background(bg)
+            .border(BorderStroke(1.dp, if (armed) Ink.Bad.copy(alpha = 0.6f) else Ink.Line), shape)
+            .tap(enabled = enabled) { if (armed) { armed = false; onConfirm() } else armed = true }
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Txt(if (armed) confirm else text, Type.bodyMedium, if (armed) Ink.Bad else if (enabled) Ink.Text else Ink.Text3, maxLines = 1)
     }
 }
 

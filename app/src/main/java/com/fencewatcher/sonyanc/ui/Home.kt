@@ -540,18 +540,34 @@ private fun BatteryCard(h: HeadsetState, history: BatteryHistory, onOpen: () -> 
                     }
                     level != null -> Txt("Learning drain rate", Type.caption, Ink.Text3)
                 }
+                // Off the link the level is a memory, not a reading: say how old it is.
+                if (!h.isConnected && h.batteryAt != null) {
+                    Txt("as of ${agoShort(h.batteryAt)}", Type.caption, Ink.Text3)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
         LevelBar(level ?: 0)
         val address = h.address
         if (address != null) {
-            val samples = remember(h.battery?.level, address) { history.samples(address, System.currentTimeMillis() - 24L * 3600_000L) }
+            val samples = remember(h.battery?.level, address) {
+                com.fencewatcher.sonyanc.data.BatteryChartData.display(history.samples(address, System.currentTimeMillis() - 24L * 3600_000L))
+            }
             if (samples.size >= 3) {
                 Spacer(Modifier.height(16.dp))
-                Spark(samples.map { it.p })
+                Spark(samples.map { it.t }, samples.map { it.p })
             }
         }
+    }
+}
+
+private fun agoShort(t: Long): String {
+    val min = ((System.currentTimeMillis() - t) / 60_000L).coerceAtLeast(0)
+    return when {
+        min < 2 -> "just now"
+        min < 60 -> "$min min ago"
+        min < 48 * 60 -> "${min / 60} h ago"
+        else -> "${min / (24 * 60)} days ago"
     }
 }
 
@@ -574,15 +590,18 @@ private fun LevelBar(level: Int) {
 }
 
 @Composable
-private fun Spark(values: List<Int>) {
+private fun Spark(times: List<Long>, values: List<Int>) {
     val accent = ink.accent
     Canvas(Modifier.fillMaxWidth().height(40.dp)) {
         val lo = (values.min() - 2).coerceAtLeast(0)
         val hi = (values.max() + 2).coerceAtMost(100).coerceAtLeast(lo + 5)
         fun y(v: Int) = size.height - (v - lo) / (hi - lo).toFloat() * size.height
-        val step = size.width / (values.size - 1)
+        // Spaced by time, not by reading: a night off the link is a gap, not a squeeze.
+        val t0 = times.first()
+        val span = (times.last() - t0).coerceAtLeast(1L).toFloat()
+        fun x(i: Int) = (times[i] - t0) / span * size.width
         val line = Path().apply {
-            values.forEachIndexed { i, v -> if (i == 0) moveTo(0f, y(v)) else lineTo(i * step, y(v)) }
+            values.forEachIndexed { i, v -> if (i == 0) moveTo(x(0), y(v)) else lineTo(x(i), y(v)) }
         }
         val fill = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
         drawPath(fill, Brush.verticalGradient(listOf(accent.copy(0.22f), Color.Transparent)))
@@ -600,6 +619,7 @@ private fun AutomationCard(h: HeadsetState, api: HeadsetApi) {
             title = "Automatic noise control",
             subtitle = when {
                 h.automationsPaused -> "Paused. Your rules will not run."
+                !h.isConnected -> "Rules run once the headphones connect"
                 h.playing -> "Audio is playing"
                 else -> "Waiting for audio, wearing and activity"
             },

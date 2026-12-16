@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -93,7 +97,6 @@ fun RoutinesScreen(
                 AppPickerPage(sources, seenApps, onSources, { page = Page.List }, contentPadding)
             }
             is Page.Edit -> {
-                BackHandler { page = Page.List }
                 RuleEditor(
                     p.rule, p.isNew, contentPadding,
                     onSave = { saved ->
@@ -131,41 +134,42 @@ private fun RuleList(
         }
         item { PlaybackSourceCard(sources, onSources, mediaAccess, onRequestAccess, onPick) }
         if (rules.isEmpty()) item { Txt("No routines yet. Tap + to add one.", Type.caption, Ink.Text3, Modifier.padding(6.dp)) }
-        itemsIndexed(rules, key = { _, r -> r.id }) { _, rule ->
-            Panel(onClick = { onEdit(rule) }, padding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+        itemsIndexed(rules, key = { _, r -> r.id }) { i, rule ->
+            Panel(
+                Modifier.animateItem(),
+                onClick = { onEdit(rule) },
+                padding = PaddingValues(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Txt("When ${rule.trigger.label.replaceFirstChar { it.lowercase() }}", Type.bodyMedium)
                         Txt(RulesStore.describe(rule), Type.caption, Ink.Text2, Modifier.padding(top = 3.dp))
+                    }
+                    // Order decides which rule wins, so it has to be editable.
+                    if (rules.size > 1) {
+                        Column(Modifier.padding(end = 8.dp)) {
+                            OrderButton(Glyph.Up, "Move up", i > 0) { onRules(rules.move(i, i - 1)) }
+                            OrderButton(Glyph.Down, "Move down", i < rules.lastIndex) { onRules(rules.move(i, i + 1)) }
+                        }
                     }
                     Toggle(rule.enabled, { on -> onRules(rules.map { if (it.id == rule.id) it.copy(enabled = on) else it }) })
                 }
             }
         }
-        item { QuickAccessCard(h, api) }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun <T> List<T>.move(from: Int, to: Int): List<T> =
+    toMutableList().also { it.add(to, it.removeAt(from)) }
+
 @Composable
-private fun QuickAccessCard(h: HeadsetState, api: HeadsetApi) {
-    val fns = h.quickAccess.functions
-    val options = listOf(Cmd.QA_NONE to "None", Cmd.QA_SPOTIFY to "Spotify", Cmd.QA_AMAZON_MUSIC to "Amazon", Cmd.QA_YOUTUBE_MUSIC to "YT Music", Cmd.QA_ENDEL to "Endel")
-    Panel {
-        Txt("QUICK ACCESS", Type.label, Ink.Text3)
-        Spacer(Modifier.height(4.dp))
-        Txt("What a double or triple tap on the headphones opens.", Type.caption, Ink.Text2, Modifier.padding(bottom = 10.dp))
-        if (fns == null) {
-            Txt(if (h.isConnected) "Reading…" else "Connect to edit.", Type.caption, Ink.Text3)
-        } else {
-            for (slot in 0 until minOf(fns.size, 2)) {
-                Txt(if (slot == 0) "Double tap" else "Triple tap", Type.caption, Ink.Text3, Modifier.padding(top = if (slot == 0) 0.dp else 12.dp, bottom = 6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    options.forEach { (v, label) -> Chip(label, fns[slot] == v, { api.setQuickAccess(slot, v) }, enabled = h.isConnected) }
-                }
-            }
-        }
-    }
+private fun OrderButton(glyph: Glyph, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .semantics { contentDescription = label }
+            .tap(enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(glyph, if (enabled) Ink.Text2 else Ink.Text3.copy(alpha = 0.35f), 20.dp) }
 }
 
 // ---- Editor ----
@@ -177,12 +181,27 @@ private fun RuleEditor(
     onSave: (Rule) -> Unit, onDelete: () -> Unit, onClose: () -> Unit,
 ) {
     var rule by remember { mutableStateOf(initial) }
+    var askDiscard by remember { mutableStateOf(false) }
+    val dirty = rule != initial
+    // Leaving with edits asks first; leaving a clean editor just closes it.
+    val leave = { if (dirty) askDiscard = true else onClose() }
+    BackHandler(onBack = leave)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                IconButton(Glyph.Back, onClose)
+                IconButton(Glyph.Back, leave)
                 Txt(if (isNew) "New routine" else "Edit routine", Type.title, modifier = Modifier.weight(1f).padding(start = 6.dp))
                 Pill("Save", { onSave(rule) }, Modifier.height(40.dp), primary = true)
+            }
+        }
+        if (askDiscard) item {
+            Panel {
+                Txt("Discard your changes to this routine?", Type.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Pill("Keep editing", { askDiscard = false }, Modifier.weight(1f))
+                    Pill("Discard", onClose, Modifier.weight(1f))
+                }
             }
         }
         item {
@@ -225,7 +244,7 @@ private fun RuleEditor(
             }
         }
         if (!isNew) item {
-            Pill("Delete routine", onDelete, Modifier.fillMaxWidth())
+            ConfirmPill("Delete routine", "Tap again to delete", onDelete, Modifier.fillMaxWidth())
         }
     }
 }
@@ -272,7 +291,7 @@ private fun NumberSlider(label: String, value: Int, range: IntRange, onChange: (
 private fun ConditionEditor(c: Condition, onChange: (Condition) -> Unit, onRemove: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConditionType.entries.forEach { t -> Chip(t.label.replace(" state", ""), c.type == t, { onChange(c.copy(type = t)) }) }
             }
             IconButton(Glyph.Close, onRemove, tint = Ink.Text3, size = 36.dp)
@@ -309,7 +328,18 @@ private fun Stepper(label: String, minute: Int, modifier: Modifier, onChange: (I
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(44.dp).fillMaxSize().tap { step(-15) }, contentAlignment = Alignment.Center) { Txt("−", Type.title, Ink.Text2) }
-            Txt(RulesStore.clock(minute), Type.number, modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center)
+            // Tapping the time opens the system picker; the ± buttons nudge by 15 minutes.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Txt(
+                RulesStore.clock(minute), Type.number,
+                modifier = Modifier.weight(1f).fillMaxSize().tap {
+                    android.app.TimePickerDialog(
+                        context, { _, hh, mm -> onChange(hh * 60 + mm) }, minute / 60, minute % 60,
+                        android.text.format.DateFormat.is24HourFormat(context),
+                    ).show()
+                }.wrapContentHeight(),
+                align = androidx.compose.ui.text.style.TextAlign.Center,
+            )
             Box(Modifier.width(44.dp).fillMaxSize().tap { step(15) }, contentAlignment = Alignment.Center) { Txt("+", Type.title, Ink.Text2) }
         }
     }

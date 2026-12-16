@@ -26,6 +26,25 @@ object BatteryChartData {
         val charges: List<LongRange> = emptyList(),
     )
 
+    /**
+     * The readings worth drawing. The Bluetooth stack reports in ~10 % steps
+     * and the headset in 1 %, so drawn together they zigzag. A stack reading is
+     * kept only where no headset reading lies within [OVERLAP_MS] of it: it
+     * fills gaps, it never competes.
+     */
+    fun display(samples: List<BatterySample>): List<BatterySample> {
+        val mdr = samples.filter { it.source == BatterySample.SOURCE_MDR }.map { it.t }
+        if (mdr.isEmpty()) return samples
+        return samples.filter { s ->
+            if (s.source == BatterySample.SOURCE_MDR) return@filter true
+            val i = mdr.binarySearch(s.t).let { if (it < 0) -it - 1 else it }
+            val near = listOfNotNull(mdr.getOrNull(i), mdr.getOrNull(i - 1)).any { kotlin.math.abs(it - s.t) <= OVERLAP_MS }
+            !near
+        }
+    }
+
+    private const val OVERLAP_MS = 30 * 60 * 1000L
+
     fun build(
         samples: List<BatterySample>,
         from: Long,
@@ -36,7 +55,7 @@ object BatteryChartData {
         val ideal = (to - from) / targetPoints.coerceAtLeast(1)
         val bucketMs = NICE_BUCKETS.firstOrNull { it >= ideal } ?: DAY
         val groups = LinkedHashMap<Long, MutableList<BatterySample>>()
-        for (s in samples) {
+        for (s in display(samples)) {
             if (s.t < from || s.t > to) continue
             val index = (s.t - from) / bucketMs
             groups.getOrPut(index) { mutableListOf() }.add(s)

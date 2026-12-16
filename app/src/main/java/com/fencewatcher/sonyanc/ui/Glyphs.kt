@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class Glyph { Home, Sound, Devices, Routines, Battery, Bolt, Play, Pause, Previous, Next, Back, Chevron, More, Plus, Close, Check, Power, Headphones, Waves, Off, Refresh, Trash, Laptop, Phone }
+enum class Glyph { Home, Sound, Devices, Routines, Battery, Bolt, Play, Pause, Previous, Next, Back, Chevron, More, Plus, Close, Check, Power, Headphones, Waves, Off, Refresh, Trash, Laptop, Phone, Share, Up, Down }
 
 /**
  * Line icons drawn on a 24-unit grid. They are drawn rather than loaded so
@@ -115,5 +115,13 @@ private fun DrawScope.draw(g: Glyph, c: Color, u: Float) {
             drawRoundRect(c, o(7f, 3f), Size(10f * u, 18f * u), androidx.compose.ui.geometry.CornerRadius(2.4f * u), style = line)
             drawLine(c, o(10.8f, 18f), o(13.2f, 18f), sw, StrokeCap.Round)
         }
+        Glyph.Share -> {
+            // Tray with an arrow leaving it.
+            stroke(path { m(5f, 12.5f); l(5f, 19f); l(19f, 19f); l(19f, 12.5f) })
+            drawLine(c, o(12f, 4f), o(12f, 14.5f), sw, StrokeCap.Round)
+            stroke(path { m(8f, 8f); l(12f, 4f); l(16f, 8f) })
+        }
+        Glyph.Up -> stroke(path { m(6f, 14.5f); l(12f, 8.5f); l(18f, 14.5f) })
+        Glyph.Down -> stroke(path { m(6f, 9.5f); l(12f, 15.5f); l(18f, 9.5f) })
     }
 }

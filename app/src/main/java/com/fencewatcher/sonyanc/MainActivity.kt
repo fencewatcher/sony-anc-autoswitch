@@ -134,16 +134,28 @@ class MainActivity : ComponentActivity() {
             var rules by remember { mutableStateOf(RulesStore.load(this)) }
             var sources by remember { mutableStateOf(app.prefs.sourceFilter) }
 
+            var bluetooth by remember { mutableStateOf(hasBluetooth()) }
             val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                bluetooth = hasBluetooth()
                 paired = pairedDevices()
             }
-            LaunchedEffect(Unit) {
+            fun askPermissions() {
                 val wanted = buildList {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_CONNECT)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
                 }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray()) else paired = pairedDevices()
             }
+            LaunchedEffect(Unit) { askPermissions() }
+            // Pick up headphones paired in Android settings since the app opened.
+            LaunchedEffect(tab) {
+                if (tab == Tab.Devices) {
+                    bluetooth = hasBluetooth()
+                    paired = pairedDevices()
+                }
+            }
+            // Back from another tab returns Home before it leaves the app.
+            BackHandler(enabled = tab != Tab.Home && overlay == null) { tab = Tab.Home }
 
             val actions = remember {
                 HomeActions(
@@ -175,7 +187,22 @@ class MainActivity : ComponentActivity() {
                     when (t) {
                         Tab.Home -> HomeScreen(h, track, phone.access, sources, app.headset, app.history, actions, pad)
                         Tab.Sound -> SoundScreen(h, app.headset, pad)
-                        Tab.Devices -> DevicesScreen(h, app.headset, paired, { startService(it) }, { stopService() }, pad)
+                        Tab.Devices -> DevicesScreen(
+                            h, app.headset, paired, { startService(it) }, { stopService() }, pad,
+                            bluetoothAllowed = bluetooth,
+                            onRequestBluetooth = {
+                                // Once denied twice Android stops asking; send people to the app's settings instead.
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT) &&
+                                    app.prefs.askedBluetooth
+                                ) {
+                                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                                } else {
+                                    app.prefs.askedBluetooth = true
+                                    askPermissions()
+                                }
+                            },
+                        )
                         Tab.Routines -> RoutinesScreen(
                             rules, h, app.headset, { rules = it; RulesStore.save(this@MainActivity, it); app.headset.reloadRules() },
                             sources = sources,
@@ -199,7 +226,9 @@ class MainActivity : ComponentActivity() {
                     enter = slideInVertically(tween(280)) { it / 8 } + fadeIn(tween(240)),
                     exit = slideOutVertically(tween(220)) { it / 8 } + fadeOut(tween(180)),
                 ) {
-                    val shown = remember(overlay) { overlay }
+                    // Keep drawing the last overlay while it animates out.
+                    var shown by remember { mutableStateOf(overlay) }
+                    if (overlay != null) shown = overlay
                     BackHandler { overlay = null }
                     Box(Modifier.fillMaxSize().background(Ink.Bg)) {
                         when (shown) {

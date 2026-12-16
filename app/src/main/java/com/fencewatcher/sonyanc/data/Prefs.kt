@@ -16,6 +16,15 @@ class Prefs(context: Context) {
         get() = p.getString("selected_address", null)
         set(v) = p.edit().putString("selected_address", v).apply()
 
+    /** The user started the service and has not stopped it: bring it back after a reboot or an update. */
+    var serviceWanted: Boolean
+        get() = p.getBoolean("service_wanted", false)
+        set(v) = p.edit().putBoolean("service_wanted", v).apply()
+
+    var askedBluetooth: Boolean
+        get() = p.getBoolean("asked_bluetooth", false)
+        set(v) = p.edit().putBoolean("asked_bluetooth", v).apply()
+
     var automationsPaused: Boolean
         get() = p.getBoolean("automations_paused", false)
         set(v) = p.edit().putBoolean("automations_paused", v).apply()

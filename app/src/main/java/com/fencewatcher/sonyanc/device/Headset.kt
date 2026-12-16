@@ -243,7 +243,15 @@ class Headset(
             app, scope, { sourceFilter }, { _state.value.playbackStatus == Playback.PLAY }, ::onPhonePlayback,
         ).also { it.start() }
         syncActivity()
-        supervisor = scope.launch { supervise(address) }
+        supervisor = scope.launch {
+            try {
+                supervise(address)
+            } catch (e: SecurityException) {
+                // Bluetooth permission revoked while running: report it rather than crash the process.
+                link?.close()
+                setLink(Link.ERROR, "Bluetooth permission needed — allow Nearby devices")
+            }
+        }
     }
 
     override fun stop() {
@@ -271,7 +279,13 @@ class Headset(
     }
 
     override fun reconnectNow() {
-        if (!_state.value.running) return
+        val s = _state.value
+        if (!s.running) return
+        // After an error the supervisor has ended; waking it would do nothing.
+        if (supervisor?.isActive != true) {
+            s.address?.let(::start)
+            return
+        }
         latchedOff = false
         link?.close()
         wake.trySend(Unit)
@@ -742,6 +756,7 @@ class Headset(
 
     override fun sendRaw(hex: String, table: Table): Boolean {
         val bytes = parseHex(hex) ?: return false
+        if (link == null) return false
         withLink { it.send(bytes, table) }
         return true
     }
