@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                     BackHandler { overlay = null }
                     Box(Modifier.fillMaxSize().background(Ink.Bg)) {
                         when (shown) {
-                            "battery" -> BatteryScreen(h, app.history) { overlay = null }
+                            "battery" -> BatteryScreen(h, app.history, onReset = app.headset::resetBatteryHistory) { overlay = null }
                             "log" -> DebugScreen(app.headset) { overlay = null }
                         }
                     }

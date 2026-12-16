@@ -22,6 +22,8 @@ object BatteryChartData {
         val from: Long,
         val to: Long,
         val bucketMs: Long,
+        /** Stretches spent charging: flagged by the headset, or inferred from a rise across a silence. */
+        val charges: List<LongRange> = emptyList(),
     )
 
     fun build(
@@ -46,12 +48,42 @@ object BatteryChartData {
                 level = level.toFloat(),
                 min = list.minOf { it.p },
                 max = list.maxOf { it.p },
-                charging = list.any { it.charging == 1 || it.charging == 3 },
+                charging = list.any { BatteryEstimator.isCharging(it) },
                 samples = list.size,
             )
         }
-        return Series(points, from, to, bucketMs)
+        return Series(points, from, to, bucketMs, chargeSpans(samples, from, to, bucketMs))
     }
+
+    private fun chargeSpans(samples: List<BatterySample>, from: Long, to: Long, bucketMs: Long): List<LongRange> {
+        val spans = ArrayList<LongRange>()
+        // Flagged runs.
+        var runStart: Long? = null
+        for (s in samples) {
+            val start = runStart
+            if (BatteryEstimator.isCharging(s)) {
+                if (start == null) runStart = s.t
+            } else if (start != null) {
+                spans += start..s.t
+                runStart = null
+            }
+        }
+        runStart?.let { spans += it..to }
+        // Inferred: the charge happened somewhere in the silence before the higher reading.
+        for (i in BatteryEstimator.chargeBoundaries(samples)) {
+            val cur = samples[i]
+            if (i > 0 && BatteryEstimator.isCharging(samples[i - 1])) continue
+            val prev = samples.subList(0, i).lastOrNull { it.source == cur.source } ?: continue
+            val start = if (cur.t - prev.t <= MAX_INFERRED_SPAN) prev.t else cur.t - bucketMs
+            spans += start..cur.t
+        }
+        return spans
+            .map { maxOf(it.first, from)..minOf(it.last, to) }
+            .filter { it.last >= it.first }
+            .sortedBy { it.first }
+    }
+
+    private const val MAX_INFERRED_SPAN = 12 * 60 * 60 * 1000L
 
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
@@ -98,6 +99,8 @@ interface HeadsetApi {
 
     fun refreshAll()
     fun refreshBattery()
+    /** Forgets the stored battery history for the selected headset and recomputes the estimate. */
+    fun resetBatteryHistory()
     fun refreshSources()
     fun switchSource(mac: String)
     fun unpair(mac: String)
@@ -145,6 +148,8 @@ class Headset(
 
     @Volatile private var latchedOff = false      // we powered it off: wait for the next real connection
     @Volatile private var powerOffRequested = false
+    /** When the headset's ACL last came up: a freshly booted XM6 refuses RFCOMM until its profiles settle. */
+    @Volatile private var aclUpAt = 0L
     private var batteryLowFired = false
     private var playbackSupported = false
     private var lastEstimateAt = 0L
@@ -176,10 +181,13 @@ class Headset(
             when (action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     latchedOff = false
+                    aclUpAt = System.currentTimeMillis()
                     wake.trySend(Unit)
                 }
-                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED, BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED ->
                     if (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED) wake.trySend(Unit)
+                // A refreshed SDP record after a failed open: worth trying again now rather than after the backoff.
+                BluetoothDevice.ACTION_UUID -> if (link == null) wake.trySend(Unit)
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     latchedOff = false
                     link?.close() // ACL loss invalidates the socket even if its read has not noticed yet
@@ -201,6 +209,8 @@ class Headset(
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
                     addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                     addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                    addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+                    addAction(BluetoothDevice.ACTION_UUID)
                     addAction(ACTION_BATTERY_LEVEL_CHANGED)
                 },
                 ContextCompat.RECEIVER_EXPORTED, // all of these are protected system broadcasts
@@ -293,6 +303,10 @@ class Headset(
 
     private suspend fun supervise(address: String) {
         var failures = 0
+        // Look for the headset often right after start or a lost link (a phone
+        // that just booted may have connected it before our receiver existed),
+        // then settle into the slow watchdog.
+        var absentSince = 0L
         while (currentCoroutineContext().isActive) {
             val adapter = BluetoothAdapter.getDefaultAdapter()
             if (adapter == null) {
@@ -322,9 +336,21 @@ class Headset(
             val rf = rfcomm ?: Rfcomm(app, adapter).also { rfcomm = it }
             if (!rf.isPresent(device)) {
                 failures = 0
+                val now = System.currentTimeMillis()
+                if (absentSince == 0L) absentSince = now
                 setLink(Link.WAITING, "Waiting — headphones off")
-                awaitWake(ABSENT_WATCHDOG_MS) // ACL / A2DP broadcasts wake us sooner
+                // ACL / A2DP / HFP broadcasts wake us sooner.
+                awaitWake(if (now - absentSince < EAGER_PRESENCE_MS) EAGER_WATCHDOG_MS else ABSENT_WATCHDOG_MS)
                 continue
+            }
+            absentSince = 0L
+
+            // A headset that has only just connected is still bringing up A2DP
+            // and HFP; an RFCOMM open in that window is refused or hangs.
+            val settle = ACL_SETTLE_MS - (System.currentTimeMillis() - aclUpAt)
+            if (settle > 0) {
+                setLink(Link.CONNECTING, "Connecting…")
+                delay(settle)
             }
 
             setLink(Link.CONNECTING, if (failures == 0) "Connecting…" else "Reconnecting…")
@@ -346,30 +372,67 @@ class Headset(
                 continue
             }
 
-            failures = 0
-            session(socket, name)
+            val answered = session(socket, name)
             if (powerOffRequested) {
                 powerOffRequested = false
                 latchedOff = true
+                failures = 0
+            } else if (!answered) {
+                // The socket opened but the MDR service never answered: typical
+                // right after the headset boots. Back off like a failed open.
+                failures++
+                if (failures >= MAX_FAILURES) {
+                    failures = 0
+                    setLink(Link.WAITING, "Waiting — headphones not answering")
+                    awaitWake(UNREACHABLE_WATCHDOG_MS)
+                } else {
+                    val wait = BACKOFF_MS[(failures - 1).coerceIn(0, BACKOFF_MS.lastIndex)]
+                    setLink(Link.CONNECTING, "Headphones not answering yet — retrying in ${wait / 1000 + 1}s")
+                    awaitWake(wait)
+                }
             } else {
+                failures = 0
+                absentSince = System.currentTimeMillis()
                 // Dropped while the headset is still around: reconnect quickly once.
                 delay(600)
             }
         }
     }
 
-    /** Runs one link from open to close. */
-    private suspend fun session(socket: BluetoothSocket, name: String) = coroutineScope {
+    /**
+     * Runs one link from open to close. Returns whether the headset answered
+     * the handshake; a socket that opens onto a silent MDR service is closed
+     * and reported as a failed attempt.
+     */
+    private suspend fun session(socket: BluetoothSocket, name: String): Boolean = coroutineScope {
         val l = MdrLink(socket.inputStream, socket.outputStream, this, { runCatching { socket.close() } }, frameLog)
+        val answered = java.util.concurrent.atomic.AtomicBoolean(false)
         link = l
-        _state.update { it.copy(link = Link.CONNECTED, message = "Connected", name = name) }
-        frameLog.note("connected to $name")
+        setLink(Link.CONNECTING, "Connecting…")
+        frameLog.note("socket open to $name")
         launch(start = CoroutineStart.UNDISPATCHED) {
             l.frames.collect { f -> runCatching { onFrame(f) } }
         }
         launch {
-            delay(150)
-            l.request(Cmd.protocolInfo(), 1)
+            // A just-booted XM6 accepts the socket before its MDR service runs.
+            // Ask a few times, spaced out, before calling the link dead.
+            for (wait in HANDSHAKE_DELAYS_MS) {
+                delay(wait)
+                if (!l.isOpen) break
+                // Protocol-info opens the session as libmdr does; any reply to a
+                // command the XM6 is known to answer proves the service is up too.
+                if (l.request(Cmd.protocolInfo(), 2) != null || l.request(Cmd.noiseGet(), 1) != null) {
+                    answered.set(true)
+                    break
+                }
+            }
+            if (!answered.get()) {
+                frameLog.note("no handshake reply — closing")
+                l.close()
+                return@launch
+            }
+            _state.update { it.copy(link = Link.CONNECTED, message = "Connected", name = name) }
+            frameLog.note("connected to $name")
             val functions = l.request(Cmd.supportFunctions(), 1)?.let(Xm6::functions).orEmpty()
             refreshEverything(l)
             runAutomation(Trigger.DEVICE_CONNECTED)
@@ -383,6 +446,7 @@ class Headset(
         playbackSupported = false
         _state.update { it.withoutLinkReadouts() }
         frameLog.note("link closed")
+        answered.get()
     }
 
     private suspend fun probeOptions(l: MdrLink, functions: Set<Int>) {
@@ -794,6 +858,18 @@ class Headset(
         _state.update { if (it.estimate == estimate) it else it.copy(estimate = estimate) }
     }
 
+    override fun resetBatteryHistory() {
+        val s = _state.value
+        val address = s.address ?: return
+        history.clear(address)
+        // Keep the reading we have, so the estimate has a level to start from.
+        s.battery?.takeIf { link != null }?.let {
+            history.record(address, it.level, BatterySample.SOURCE_MDR, batteryContext(), it.charging)
+        }
+        refreshEstimate(force = true)
+        frameLog.note("battery history reset")
+    }
+
     /** The Bluetooth stack's coarse (~10%) reading, used while MDR has nothing fresh. */
     private fun onSystemBattery(address: String, level: Int) {
         history.record(address, level, BatterySample.SOURCE_SYSTEM)
@@ -828,9 +904,13 @@ class Headset(
 
     private companion object {
         const val ABSENT_WATCHDOG_MS = 5 * 60_000L
-        const val UNREACHABLE_WATCHDOG_MS = 60_000L
-        const val MAX_FAILURES = 3
-        val BACKOFF_MS = longArrayOf(600, 3_000, 6_000)
+        const val EAGER_WATCHDOG_MS = 10_000L
+        const val EAGER_PRESENCE_MS = 2 * 60_000L
+        const val UNREACHABLE_WATCHDOG_MS = 30_000L
+        const val ACL_SETTLE_MS = 2_500L
+        const val MAX_FAILURES = 6
+        val BACKOFF_MS = longArrayOf(1_000, 2_000, 3_500, 5_000, 8_000)
+        val HANDSHAKE_DELAYS_MS = longArrayOf(150, 600, 1_200, 2_000)
 
         const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
         const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"

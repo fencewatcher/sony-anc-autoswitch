@@ -1,6 +1,7 @@
 package com.fencewatcher.sonyanc.ui
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -17,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,7 +44,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -214,19 +219,44 @@ private fun NowPlayingCard(
     onRequestAccess: () -> Unit,
 ) {
     val ink = ink
-    Column(
+    val art = track?.artwork
+    Box(
         Modifier
             .fillMaxWidth()
             .clip(HeroShape)
             .background(Brush.linearGradient(listOf(ink.glowA.copy(0.70f), ink.glowB.copy(0.55f))))
-            .border(1.dp, Color.White.copy(0.11f), HeroShape)
-            .padding(18.dp),
+            .border(1.dp, Color.White.copy(0.11f), HeroShape),
     ) {
+        // The cover itself, blown up and blurred, is the card's backdrop. Blur
+        // needs Android 12; older releases get the same image under a heavier scrim.
+        Crossfade(art, animationSpec = tween(600), label = "backdrop", modifier = Modifier.matchParentSize()) { b ->
+            if (b != null) {
+                Box(Modifier.fillMaxSize()) {
+                    Image(
+                        remember(b) { b.asImageBitmap() }, null,
+                        Modifier.fillMaxSize().graphicsLayer { scaleX = 1.35f; scaleY = 1.35f; alpha = 0.85f }.blur(48.dp),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(if (Build.VERSION.SDK_INT >= 31) 0.10f else 0.45f),
+                                    ink.glowB.copy(0.35f),
+                                    Color.Black.copy(0.62f),
+                                ),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
         AnimatedContent(
             targetState = track,
-            contentKey = { it?.let { t -> "${t.title}|${t.artist}|${t.album}" } },
+            contentKey = { it?.let { t -> "${t.title}|${t.artist}|${t.album}|${t.artwork != null}" } },
             transitionSpec = { (fadeIn(tween(380)) + slideInVertically(tween(380)) { it / 10 }) togetherWith fadeOut(tween(180)) },
             label = "track",
+            modifier = Modifier.padding(18.dp),
         ) { t ->
             if (t == null) {
                 Idle(mediaAccess, onRequestAccess)
@@ -236,27 +266,48 @@ private fun NowPlayingCard(
                     t.viaHeadset -> "Via headphones"
                     else -> null
                 }
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Art(t.artwork, Modifier.size(88.dp))
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Column(Modifier.then(if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier)) {
-                                Txt((if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else ""), Type.label, Color.White.copy(0.55f), maxLines = 1)
+                val status = (if (t.isPlaying) "NOW PLAYING" else "PAUSED") + (source?.let { " · ${it.uppercase()}" } ?: "") + (if (ignored) " · IGNORED" else "")
+                val openPlayer = if (t.packageName != null) Modifier.tap(onClick = onOpenPlayer) else Modifier
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (t.artwork != null) {
+                        // Cover-led layout: the art is the hero, text centred beneath it.
+                        Txt(status, Type.label, Color.White.copy(0.6f), Modifier.then(openPlayer).padding(top = 2.dp, bottom = 14.dp), maxLines = 1)
+                        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            val side = minOf(maxWidth * 0.68f, 260.dp)
+                            val scale by androidx.compose.animation.core.animateFloatAsState(
+                                if (t.isPlaying) 1f else 0.92f, tween(420), label = "artScale",
+                            )
+                            Art(
+                                t.artwork,
+                                Modifier.size(side).graphicsLayer { scaleX = scale; scaleY = scale }.then(openPlayer),
+                                corner = 26.dp,
+                                elevation = 34.dp,
+                            )
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Txt(t.title, Type.title, maxLines = 2, align = TextAlign.Center)
+                        t.artist?.let { Txt(it, Type.body, Color.White.copy(0.8f), Modifier.padding(top = 3.dp), maxLines = 1, align = TextAlign.Center) }
+                        t.album?.let { Txt(it, Type.caption, Color.White.copy(0.52f), Modifier.padding(top = 1.dp), maxLines = 1, align = TextAlign.Center) }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Art(null, Modifier.size(88.dp))
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Txt(status, Type.label, Color.White.copy(0.55f), openPlayer, maxLines = 1)
+                                Txt(t.title, Type.title, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
+                                t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }
+                                t.album?.let { Txt(it, Type.caption, Color.White.copy(0.5f), maxLines = 1) }
                             }
-                            Txt(t.title, Type.title, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
-                            t.artist?.let { Txt(it, Type.body, Color.White.copy(0.78f), Modifier.padding(top = 2.dp), maxLines = 1) }
-                            t.album?.let { Txt(it, Type.caption, Color.White.copy(0.5f), maxLines = 1) }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SkipButton(false, t.canPrevious, onSkip)
-                        PlayButton(t.isPlaying, onToggle)
+                        PlayButton(t.isPlaying, onToggle, if (t.artwork != null) 58.dp else 50.dp)
                         SkipButton(true, t.canNext, onSkip)
                     }
                 }
@@ -286,10 +337,10 @@ private fun Idle(mediaAccess: Boolean, onRequestAccess: () -> Unit) {
 }
 
 @Composable
-private fun Art(bitmap: Bitmap?, modifier: Modifier) {
-    val shape = RoundedCornerShape(22.dp)
+private fun Art(bitmap: Bitmap?, modifier: Modifier, corner: androidx.compose.ui.unit.Dp = 22.dp, elevation: androidx.compose.ui.unit.Dp = 22.dp) {
+    val shape = RoundedCornerShape(corner)
     val ink = ink
-    Box(modifier.shadow(22.dp, shape, ambientColor = ink.accent, spotColor = ink.accent).clip(shape).background(Brush.linearGradient(listOf(ink.glowA, ink.glowB)))) {
+    Box(modifier.shadow(elevation, shape, ambientColor = ink.accent, spotColor = ink.accent).clip(shape).background(Brush.linearGradient(listOf(ink.glowA, ink.glowB)))) {
         Crossfade(bitmap, animationSpec = tween(450), label = "art") { b ->
             if (b != null) {
                 Image(remember(b) { b.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -313,15 +364,15 @@ private fun SkipButton(next: Boolean, enabled: Boolean, onSkip: (Boolean) -> Uni
 }
 
 @Composable
-private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
+private fun PlayButton(playing: Boolean, onClick: () -> Unit, size: androidx.compose.ui.unit.Dp = 50.dp) {
     Box(
-        Modifier.size(50.dp).clip(CircleShape).background(Color.White)
+        Modifier.size(size).clip(CircleShape).background(Color.White)
             .semantics { contentDescription = if (playing) "Pause" else "Play" }
             .tap(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(playing, animationSpec = tween(160), label = "playpause") { p ->
-            Icon(if (p) Glyph.Pause else Glyph.Play, Color(0xFF0B0C0E), 26.dp)
+            Icon(if (p) Glyph.Pause else Glyph.Play, Color(0xFF0B0C0E), size * 0.52f)
         }
     }
 }
@@ -410,7 +461,14 @@ private fun BatteryCard(h: HeadsetState, history: BatteryHistory, onOpen: () -> 
                     h.isCharging -> Txt("Charging", Type.bodyMedium, Ink.Good)
                     est != null -> {
                         Txt(BatteryHistory.format(est), Type.bodyMedium)
-                        Txt(if (est.reliable) "remaining" else "estimate", Type.caption, Ink.Text3)
+                        Txt(
+                            when (est.basis) {
+                                com.fencewatcher.sonyanc.data.BatteryEstimator.Basis.MEASURED -> "remaining"
+                                com.fencewatcher.sonyanc.data.BatteryEstimator.Basis.LEARNING -> "estimate"
+                                com.fencewatcher.sonyanc.data.BatteryEstimator.Basis.TYPICAL -> "typical"
+                            },
+                            Type.caption, Ink.Text3,
+                        )
                     }
                     level != null -> Txt("Learning drain rate", Type.caption, Ink.Text3)
                 }

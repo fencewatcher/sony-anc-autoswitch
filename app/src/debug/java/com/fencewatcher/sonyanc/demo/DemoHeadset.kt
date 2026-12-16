@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlin.math.sin
 
 /** A headset that exists only in memory, so the UI can be driven without hardware. */
-class DemoHeadset(history: BatteryHistory) : HeadsetApi {
+class DemoHeadset(private val demoHistory: BatteryHistory) : HeadsetApi {
 
     private val address = "DE:MO:00:00:00:01"
     private val _state = MutableStateFlow(initial())
@@ -36,7 +36,8 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
     }
 
     init {
-        // Two weeks of plausible listening: ~4%/h while worn, charged overnight on a few days.
+        // Two weeks of plausible listening, read every 10 min as the real link does:
+        // ~4%/h while worn, charged overnight.
         val now = System.currentTimeMillis()
         var level = 62.0
         var t = now - 14L * 24 * 3_600_000
@@ -44,14 +45,14 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
             val hour = ((t / 3_600_000) % 24).toInt()
             val charging = hour in 1..3
             level = when {
-                charging -> minOf(100.0, level + 16)
-                hour in 9..17 -> level - 3.2 - 1.0 * sin(t / 3.6e6)
-                else -> level - 0.3
+                charging -> minOf(100.0, level + 16.0 / 6)
+                hour in 9..17 -> level - (3.2 + 1.0 * sin(t / 3.6e6)) / 6
+                else -> level - 0.3 / 6
             }.coerceIn(20.0, 100.0)
-            history.record(address, level.toInt(), BatterySample.SOURCE_MDR, ctx = (1 shl 2) or 1 or 2, charging = if (charging) 1 else 0, at = t)
-            t += 55L * 60_000
+            demoHistory.record(address, level.toInt(), BatterySample.SOURCE_MDR, ctx = (1 shl 2) or 1 or 2, charging = if (charging) 1 else 0, at = t)
+            t += 10L * 60_000
         }
-        _state.update { it.copy(estimate = history.estimate(address)) }
+        _state.update { it.copy(estimate = demoHistory.estimate(address)) }
     }
 
     private fun initial() = HeadsetState(
@@ -135,6 +136,11 @@ class DemoHeadset(history: BatteryHistory) : HeadsetApi {
     }
     override fun refreshAll() = Unit
     override fun refreshBattery() = Unit
+    override fun resetBatteryHistory() {
+        demoHistory.clear(address)
+        val estimate = demoHistory.estimate(address)
+        upd { copy(estimate = estimate) }
+    }
     override fun refreshSources() = Unit
     override fun switchSource(mac: String) = upd {
         copy(sources = sources.map { it.copy(isActive = it.mac == mac, connectedStatus = if (it.mac == mac) 1 else it.connectedStatus) },

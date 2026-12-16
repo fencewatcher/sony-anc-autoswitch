@@ -9,7 +9,36 @@ whatever is playing.
 The app speaks the reverse-engineered Sony **MDR v2** protocol over Bluetooth
 RFCOMM. It is XM6-only; an XM5 is refused by name.
 
-![version 4.3](https://img.shields.io/badge/version-4.3-blue)
+![version 4.4](https://img.shields.io/badge/version-4.4-blue)
+
+## 4.4.0
+
+**Battery.** The estimate appears from the first reading. At first it uses
+the drain measured on earlier charges in the same noise mode, or the XM6's
+rated 30 h with noise cancelling and 40 h with it off. Each 1% step during
+listening refines it. After about 45 minutes and a 3% drop, it switches to a
+fit over the current charge alone. Short runs no longer swing between
+extremes. Time when the headset was off or out of range does not count as
+listening.
+
+Charges are detected when the headset is charged while disconnected. A
+reconnect at a higher level starts a new discharge segment. The app compares
+each reading only with the previous reading from the same source, so
+alternating system and MDR readings no longer hide a charge. Plugging in or
+unplugging at the same level is stored. The Battery screen shows the last
+charge and marks inferred charges on the graph. **Reset battery history** at
+the bottom of the screen deletes stored readings for the headset after a
+second tap.
+
+**Now playing** shows the cover art as a large centred image over a blurred
+background made from the art. Tracks without art keep the compact layout.
+
+**Connecting** waits 2.5 s after the headset's Bluetooth link appears before
+it opens the control channel. A newly started XM6 refuses earlier attempts.
+If the channel opens but the headset does not answer, the app closes it and
+retries with backoff. The app checks for the headset every 10 s for two
+minutes after start or disconnect. A phone that has just rebooted may connect
+the headset before the app starts listening for it.
 
 ## 4.3.2
 
@@ -52,7 +81,7 @@ See [evidence and the XM6 test checklist](XM6-RESEARCH.md).
 - **Now playing** — title, artist, album and cover. Names come from the
   headset's playback controller, so a laptop playing through the XM6 shows up;
   artwork and colours come from the phone's media session when the titles match.
-- **Battery** — level, time-to-empty estimate, and a 24 h / 7 d / 14 d history
+- **Battery** — level, a time-to-empty estimate from the first reading, last charge, a reset, and a 24 h / 7 d / 14 d history
   with charging bands, tap-to-inspect and drain per noise mode.
 - **Frame log** — every frame in and out, plus a raw-hex sender, under the
   Home menu.

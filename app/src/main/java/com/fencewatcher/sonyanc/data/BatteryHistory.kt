@@ -32,7 +32,8 @@ class BatteryHistory(context: Context) {
             val list = byDevice.getOrPut(address) { mutableListOf() }
             val now = at
             list.lastOrNull()?.let { last ->
-                if (last.p == percent && last.source == source && now - last.t < DEDUPE_MS) return
+                // A change in charging state is news even at the same level: it starts or ends a segment.
+                if (last.p == percent && last.source == source && last.charging == charging && now - last.t < DEDUPE_MS) return
                 // A drop this steep this fast is a misread, not a discharge.
                 if (last.source == source && last.p - percent > IMPLAUSIBLE_DROP && now - last.t < IMPLAUSIBLE_MS) return
             }
@@ -63,54 +64,46 @@ class BatteryHistory(context: Context) {
 
     /**
      * Drain per noise-control mode, measured within discharge segments only.
-     * Charging stretches and long silent gaps are excluded: a slope across a
-     * charge or an absence describes nothing.
+     * Charging stretches and silences (headset off or out of range) are
+     * excluded: a slope across a charge or an absence describes nothing.
      */
     fun drainByMode(address: String, since: Long): List<DrainStat> {
         val list = samples(address, since)
-        if (list.size < 4) return emptyList()
-        val bounds = chargeEvents(list).toMutableList().also { it.add(list.size) }
+        if (list.size < 2) return emptyList()
+        val bounds = BatteryEstimator.chargeBoundaries(list) + list.size
         val drop = HashMap<Int, Int>()
-        val span = HashMap<Int, Long>()
+        val hours = HashMap<Int, Double>()
         var from = 0
         for (end in bounds) {
-            for (i in from + 1 until end) {
-                val prev = list[i - 1]
-                val cur = list[i]
-                val dt = cur.t - prev.t
-                if (dt <= 0 || dt > MAX_GAP_MS) continue
-                if (prev.charging == 1 || cur.charging == 1) continue
-                val mode = (prev.ctx shr 2) and 3
-                if (mode == 0 || mode != ((cur.ctx shr 2) and 3)) continue
-                val fall = prev.p - cur.p
-                if (fall <= 0) continue
-                drop[mode] = (drop[mode] ?: 0) + fall
-                span[mode] = (span[mode] ?: 0L) + dt
+            if (end - from >= 2) {
+                val segment = list.subList(from, end)
+                for (mode in 1..3) {
+                    val e = BatteryEstimator.exposure(segment, mode)
+                    if (e.hours <= 0.0) continue
+                    drop[mode] = (drop[mode] ?: 0) + e.drop
+                    hours[mode] = (hours[mode] ?: 0.0) + e.hours
+                }
             }
-            from = end + 1
+            from = end
         }
-        return drop.mapNotNull { (mode, d) ->
-            val ms = span[mode] ?: return@mapNotNull null
-            if (ms < 20L * 60 * 1000) null else DrainStat(mode, d / (ms / 3_600_000.0), ms)
+        return hours.mapNotNull { (mode, h) ->
+            val d = drop[mode] ?: 0
+            // Under 30 min or no full percent yet is not a measurement.
+            if (h < 0.5 || d < 1) null else DrainStat(mode, d / h, (h * 3_600_000).toLong())
         }.sortedBy { it.mode }
     }
 
-    /**
-     * Indices where a discharge segment ends: a rise that is evidence of
-     * charging. Both samples must share a source (the stack reports ~10% steps
-     * while MDR reports 1%, so mixing them fakes jumps), and a single-point
-     * rise needs the next reading to hold it.
-     */
-    private fun chargeEvents(list: List<BatterySample>): List<Int> {
-        val out = ArrayList<Int>()
-        for (i in 1 until list.size) {
-            val prev = list[i - 1]
-            val cur = list[i]
-            if (cur.p <= prev.p || cur.source != prev.source) continue
-            val corroborated = list.getOrNull(i + 1)?.let { it.source == cur.source && it.p >= cur.p } == true
-            if (cur.p - prev.p >= CHARGE_MIN_JUMP || corroborated) out += i
+    /** The newest charge the history shows for [address], flagged by the headset or inferred from a rise. */
+    fun lastCharge(address: String): BatteryEstimator.Charge? =
+        BatteryEstimator.lastCharge(samples(address))
+
+    /** Forgets every stored reading for [address], or for every device when null. */
+    fun clear(address: String? = null) {
+        synchronized(lock) {
+            load()
+            if (address == null) byDevice.clear() else byDevice.remove(address)
+            rewrite()
         }
-        return out
     }
 
     // ---- Storage ----
@@ -166,17 +159,16 @@ class BatteryHistory(context: Context) {
         private const val DEDUPE_MS = 10L * 60 * 1000
         private const val IMPLAUSIBLE_DROP = 10
         private const val IMPLAUSIBLE_MS = 5L * 60 * 1000
-        private const val MAX_GAP_MS = 2L * 60 * 60 * 1000
-        private const val CHARGE_MIN_JUMP = 2
 
         fun format(r: BatteryEstimator.Result): String {
             if (r.minutes >= 72 * 60) return "72h+"
             val h = r.minutes / 60
             val m = r.minutes % 60
-            return if (r.reliable) {
-                if (h > 0) "${h}h ${m}m" else "${m}m"
-            } else {
-                "~${kotlin.math.ceil(r.minutes / 60.0).toInt().coerceAtLeast(1)}h"
+            return when {
+                r.reliable -> if (h > 0) "${h}h ${m}m" else "${m}m"
+                r.minutes < 60 -> "~${(r.minutes / 5 * 5).coerceAtLeast(5)}m"
+                r.minutes < 10 * 60 -> "~${"%.1f".format(r.minutes / 60.0).removeSuffix(".0")}h".replace(',', '.')
+                else -> "~${kotlin.math.round(r.minutes / 60.0).toInt()}h"
             }
         }
 

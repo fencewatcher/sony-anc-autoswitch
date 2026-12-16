@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.fencewatcher.sonyanc.data.BatteryChartData
+import com.fencewatcher.sonyanc.data.BatteryEstimator
 import com.fencewatcher.sonyanc.data.BatteryHistory
 import com.fencewatcher.sonyanc.device.HeadsetState
 import kotlinx.coroutines.Dispatchers
@@ -40,18 +41,21 @@ import kotlin.math.abs
 private enum class Range(val label: String, val hours: Int) { Day("24 h", 24), Week("7 days", 24 * 7), Fortnight("14 days", 24 * 14) }
 
 @Composable
-fun BatteryScreen(h: HeadsetState, history: BatteryHistory, onBack: () -> Unit) {
+fun BatteryScreen(h: HeadsetState, history: BatteryHistory, onReset: () -> Unit, onBack: () -> Unit) {
     var range by remember { mutableStateOf(Range.Day) }
     val address = h.address
-    val now = h.batteryAt ?: System.currentTimeMillis()
-    var data by remember(address, range) {
-        mutableStateOf<Pair<BatteryChartData.Series, List<BatteryHistory.DrainStat>>?>(null)
-    }
-    LaunchedEffect(address, range, h.battery?.level) {
+    var resets by remember { mutableStateOf(0) }
+    var data by remember(address, range) { mutableStateOf<ScreenData?>(null) }
+    LaunchedEffect(address, range, h.battery?.level, h.battery?.charging, resets) {
         data = if (address == null) null else withContext(Dispatchers.Default) {
             val to = System.currentTimeMillis()
             val from = to - range.hours * 3_600_000L
-            BatteryChartData.build(history.samples(address, from), from, to) to history.drainByMode(address, from)
+            val samples = history.samples(address, from)
+            ScreenData(
+                BatteryChartData.build(samples, from, to),
+                history.drainByMode(address, from),
+                history.lastCharge(address),
+            )
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -67,18 +71,43 @@ fun BatteryScreen(h: HeadsetState, history: BatteryHistory, onBack: () -> Unit) 
                     Txt(
                         when {
                             h.isCharging -> "Charging"
-                            est != null -> "${BatteryHistory.format(est)} remaining" + if (est.reliable) "" else " (rough)"
-                            else -> "Estimate appears after a little listening"
+                            h.battery?.charging == 3 -> "Charged"
+                            est != null -> "${BatteryHistory.format(est)} remaining"
+                            else -> "Estimate appears once the headset reports its level"
                         },
                         Type.body, Ink.Text2,
                     )
+                    if (est != null && !h.isCharging) {
+                        Txt(
+                            when (est.basis) {
+                                BatteryEstimator.Basis.MEASURED ->
+                                    "Measured from this charge: %.1f%% per hour".format(est.perHour)
+                                BatteryEstimator.Basis.LEARNING ->
+                                    "Learning: %.1f%%/h so far, blended with earlier drain. Firms up after about 45 minutes of listening.".format(est.perHour)
+                                BatteryEstimator.Basis.TYPICAL ->
+                                    "Based on earlier charges or the XM6's rated life until this charge shows some drain."
+                            },
+                            Type.caption, Ink.Text3, Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    data?.charge?.let { c ->
+                        if (!h.isCharging) {
+                            Spacer(Modifier.height(10.dp))
+                            Divider()
+                            Spacer(Modifier.height(10.dp))
+                            Txt(
+                                "Last charged ${ago(c.t)}" + if (c.to > c.from) "  ·  ${c.from}% → ${c.to}%" else "",
+                                Type.caption, Ink.Text2,
+                            )
+                        }
+                    }
                 }
             }
             item {
                 Panel {
                     Segmented(Range.entries, range, { range = it }, height = 40.dp) { r, sel -> SegLabel(r.label, sel) }
                     Spacer(Modifier.height(16.dp))
-                    val series = data?.first
+                    val series = data?.series
                     if (series == null || series.points.size < 2) {
                         Txt("Not enough readings yet.", Type.caption, Ink.Text3, Modifier.padding(vertical = 40.dp))
                     } else BatteryChart(series)
@@ -88,8 +117,8 @@ fun BatteryScreen(h: HeadsetState, history: BatteryHistory, onBack: () -> Unit) 
                 Panel {
                     Txt("DRAIN BY MODE", Type.label, Ink.Text3)
                     Spacer(Modifier.height(6.dp))
-                    val stats = data?.second.orEmpty()
-                    if (stats.isEmpty()) Txt("Needs a few hours of listening in each mode.", Type.caption, Ink.Text3, Modifier.padding(vertical = 8.dp))
+                    val stats = data?.drain.orEmpty()
+                    if (stats.isEmpty()) Txt("Needs half an hour of listening in a mode.", Type.caption, Ink.Text3, Modifier.padding(vertical = 8.dp))
                     stats.forEachIndexed { i, s ->
                         if (i > 0) Divider()
                         SettingRow(BatteryHistory.modeLabel(s.mode), subtitle = "Measured over ${"%.1f".format(s.observedMs / 3_600_000.0)} h") {
@@ -98,9 +127,50 @@ fun BatteryScreen(h: HeadsetState, history: BatteryHistory, onBack: () -> Unit) 
                     }
                 }
             }
+            item {
+                ResetPanel(enabled = address != null) {
+                    onReset()
+                    resets++
+                }
+            }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") now
+}
+
+private class ScreenData(
+    val series: BatteryChartData.Series,
+    val drain: List<BatteryHistory.DrainStat>,
+    val charge: BatteryEstimator.Charge?,
+)
+
+private fun ago(t: Long): String {
+    val min = ((System.currentTimeMillis() - t) / 60_000L).coerceAtLeast(0)
+    return when {
+        min < 2 -> "just now"
+        min < 60 -> "$min min ago"
+        min < 48 * 60 -> "${min / 60} h ago"
+        else -> "${min / (24 * 60)} days ago"
+    }
+}
+
+/** Two-step reset: a tap arms it, a second tap on the red button wipes the history. */
+@Composable
+private fun ResetPanel(enabled: Boolean, onConfirm: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    Panel {
+        SettingRow(
+            "Reset battery history",
+            subtitle = if (armed) "Deletes every stored reading for these headphones. The estimate starts over from the rated life."
+            else "Start the graph and drain rates from scratch",
+            onClick = if (enabled && !armed) ({ armed = true }) else null,
+        ) { if (!armed) Icon(Glyph.Trash, Ink.Text3, 20.dp) }
+        if (armed) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Cancel", { armed = false }, Modifier.weight(1f))
+                Pill("Delete history", { armed = false; onConfirm() }, Modifier.weight(1f), leading = { Icon(Glyph.Trash, Ink.Bad, 18.dp) })
+            }
+        }
+    }
 }
 
 @Composable
@@ -113,7 +183,7 @@ private fun BatteryChart(series: BatteryChartData.Series) {
     }
     Column {
         Txt(
-            picked?.let { val p = pts[it]; "${p.level.toInt()}%  ·  ${fmt.format(Date(p.t))}" + if (p.charging) "  ·  charging" else "" } ?: "Tap the graph to inspect",
+            picked?.let { val p = pts[it]; "${p.level.toInt()}%  ·  ${fmt.format(Date(p.t))}" + if (p.charging || series.charges.any { r -> p.t in r }) "  ·  charging" else "" } ?: "Tap the graph to inspect",
             Type.caption, if (picked != null) Ink.Text else Ink.Text3,
         )
         Spacer(Modifier.height(10.dp))
@@ -132,9 +202,11 @@ private fun BatteryChart(series: BatteryChartData.Series) {
             fun y(v: Float) = hgt * (1f - v / 100f)
             for (g in listOf(0, 50, 100)) drawLine(Color.White.copy(0.07f), Offset(0f, y(g.toFloat())), Offset(w, y(g.toFloat())), 1.dp.toPx())
             // Charging bands.
-            val half = (series.bucketMs / 2f) / span * w
-            pts.filter { it.charging }.forEach { p ->
-                drawRect(Color(0xFF7ED3A4).copy(0.10f), Offset(x(p.t) - half, 0f), androidx.compose.ui.geometry.Size(half * 2, hgt))
+            val minBand = 3.dp.toPx()
+            series.charges.forEach { r ->
+                val l = x(r.first)
+                val width = (x(r.last) - l).coerceAtLeast(minBand)
+                drawRect(Color(0xFF7ED3A4).copy(0.13f), Offset(l, 0f), androidx.compose.ui.geometry.Size(width, hgt))
             }
             val line = Path().apply {
                 pts.forEachIndexed { i, p ->
